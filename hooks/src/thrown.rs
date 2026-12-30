@@ -1,5 +1,3 @@
-//! Thrown things: they hurt what they hit and themselves, and creepers explode.
-
 use crate::gun::touches;
 use crate::held::{Thrown, holding, measured_position};
 use crate::settings::settings;
@@ -7,9 +5,8 @@ use crate::targeting::border;
 use gravity::settings::CreeperExplosion;
 use mod_api::*;
 
-/// How much wider than its box an entity is to a thing flying into it.
 const HIT_BORDER: f64 = 0.3;
-/// How far around the way entities are looked for.
+
 const SEARCH_BORDER: f64 = 1.0;
 
 const DAMAGE_TYPE: &str = "minecraft:arrow";
@@ -17,26 +14,20 @@ const CREEPER: &str = "minecraft:creeper";
 
 type Bounds = [[f64; 3]; 2];
 
-/// What a thing that flew at `speed`, in blocks a tick, takes itself when it lands.
 fn landing_damage(speed: f64) -> i32 {
     (2.5 * speed).floor() as i32
 }
 
-/// What the entity with the box `hit` takes from a thing with the box `thrown`: the larger
-/// the thing is next to it, the more.
 fn hit_damage(speed: f64, thrown: Bounds, hit: Bounds) -> i32 {
     let ratio = size(thrown) / size(hit) / 0.925;
     (f64::from(landing_damage(speed)) * ratio) as i32
 }
 
-/// About the edge of a cube as large as the box.
 fn size([low, high]: Bounds) -> f64 {
     let width = high[0] - low[0];
     ((high[1] - low[1]) * width * width).powf(0.33333)
 }
 
-/// How far along the way `from`..`to`, as a part of it, it first crosses a side of the box
-/// grown by `border`. Out of the box counts like into it; a way wholly inside crosses none.
 fn crossing(from: [f64; 3], to: [f64; 3], [low, high]: Bounds, border: f64) -> Option<f64> {
     let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
     for i in 0..3 {
@@ -68,13 +59,11 @@ fn explodes(setting: CreeperExplosion, supercharged: bool) -> bool {
     }
 }
 
-/// One tick of what flies in `level`, after everything held there has been moved. What flies in
-/// another level, or is gone, is left alone.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let list: Vec<u128> = holding().thrown.keys().copied().collect();
     for thing in list {
-        // An earlier one's blow or blast may have ended this one.
+
         let entry = holding().thrown.get(&thing).copied();
         let Some(entry) = entry else {
             continue;
@@ -82,7 +71,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
         let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(thing)) else {
             continue;
         };
-        // Come here from a level that ticked before this one: it had its tick.
+
         let first = holding().thrown_seen.see(thing);
         if !first {
             continue;
@@ -103,7 +92,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// One tick of a thrown thing: its speed now, or None when its flight is over.
 fn fly(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -111,7 +99,7 @@ fn fly(
     entity: EntityRef,
     entry: Thrown,
 ) -> Option<f64> {
-    // One who is in another level by now has no place to push it away from.
+
     let thrower = level.entity_by_uuid(&*host, EntityUuid(entry.thrower));
 
     if let Some(hit) = entity_on_way(&*host, level, entity) {
@@ -121,7 +109,7 @@ fn fly(
         if blow_up(host, thing, entity) {
             return None;
         }
-        // The blow may have set off something that ended it.
+
         level.entity_by_uuid(&*host, EntityUuid(thing))?;
     }
 
@@ -135,7 +123,6 @@ fn fly(
     None
 }
 
-/// The nearest entity between `entity` and where it is next tick, with no block before it.
 fn entity_on_way(host: &dyn ServerHost, level: LevelRef, entity: EntityRef) -> Option<EntityRef> {
     let from = measured_position(host, entity)?;
     let velocity = entity.velocity(host)?;
@@ -169,16 +156,12 @@ fn entity_on_way(host: &dyn ServerHost, level: LevelRef, entity: EntityRef) -> O
         .map(|(other, _)| other)
 }
 
-/// The thrower counts as the one who dealt it too, so the blow pushes away from them.
 fn hurt(host: &mut dyn ServerHost, entity: EntityRef, damage: i32, thrower: Option<EntityRef>) {
     if damage > 0 {
         entity.hurt(host, DAMAGE_TYPE, damage as f32, thrower, thrower);
     }
 }
 
-/// Explodes a thrown creeper as the settings say: its own explosion, which minds
-/// `mobGriefing` and is larger when powered, and removes it. Its first hit uses up what the
-/// supercharged gun gave it. False when it did not explode.
 fn blow_up(host: &mut dyn ServerHost, thing: u128, entity: EntityRef) -> bool {
     let creeper = entity
         .kind(&*host)
@@ -201,16 +184,16 @@ mod tests {
     #[test]
     fn a_pig_on_a_pig() {
         let pig = sized(0.9, 0.9);
-        // floor(2.5 * 2.6) = 6, / 0.925 = 6.49
+
         assert_eq!(hit_damage(2.6, pig, pig), 6);
-        // floor(2.5 * 2.8) = 7, / 0.925 = 7.57
+
         assert_eq!(hit_damage(2.8, pig, pig), 7);
     }
 
     #[test]
     fn an_iron_golem_on_a_chicken() {
         let (golem, chicken) = (sized(1.4, 2.7), sized(0.4, 0.7));
-        // 5 * (1.742 / 0.482) / 0.925 = 19.5
+
         assert_eq!(hit_damage(2.0, golem, chicken), 19);
         assert_eq!(hit_damage(2.0, chicken, golem), 1);
     }

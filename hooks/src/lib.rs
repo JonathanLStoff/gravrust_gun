@@ -1,7 +1,3 @@
-//! GravRust Gun on the engine, run by the `gravity` crate's rules.
-//!
-//! Each hook only forwards to the module that owns it; the behaviour goes there.
-
 mod block_look;
 mod crossing;
 mod flying_block;
@@ -144,7 +140,7 @@ impl mod_api::Hooks for GravityGun {
     fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
         if let HostSide::Server(host) = host {
             hold::level_tick_post(host, event.level);
-            // After whatever moves the blocks in flight.
+
             block_look::level_tick(host, event.level);
         }
     }

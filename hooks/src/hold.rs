@@ -1,10 +1,3 @@
-//! What happens to held things each tick, and letting them go.
-//!
-//! The engine finds, moves and removes an entity (a player apart) only while its level is the
-//! one in place. So everything here, the thrown things, the pull and the spiders too, is done in
-//! the tick of the level it is in; at the end of the server's tick only one of the levels is in
-//! place, whoever is in the others.
-
 use crate::crossing;
 use crate::flying_block;
 use crate::gun::{is_player, play_at};
@@ -18,9 +11,8 @@ use crate::travel;
 use gravity::rules::{fireball_acceleration, hold_point};
 use mod_api::*;
 
-/// An enderman further than this from the hold point has teleported away.
 const ENDERMAN_ESCAPE: f64 = 6.0;
-/// Set each tick, so that a held thing never enters a portal by itself.
+
 const PORTAL_COOLDOWN: i32 = 5;
 
 const DROP_SOUND: &str = "gravrust_gun:drop";
@@ -32,17 +24,15 @@ const FIREBALLS: [&str; 4] = [
     "minecraft:wither_skull",
 ];
 
-/// What decides whether a holder keeps what they hold, when both are in the same level.
-/// The health of a held mob does not: it hangs until it is removed.
 #[derive(Clone, Copy, Debug)]
 struct Grip {
     holder_alive: bool,
     gun_in_hand: bool,
-    /// The holder rides the held thing.
+
     ridden: bool,
-    /// The held thing is a player who died: once back they have the same UUID.
+
     dead_player: bool,
-    /// How far a held enderman is from the hold point; None for anything else.
+
     enderman_off: Option<f64>,
 }
 
@@ -56,19 +46,17 @@ impl Grip {
     }
 }
 
-/// Holds everything held in `level`, which has just ticked, for one more tick. Then come the
-/// thrown things, the pull and the spiders there.
 pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     travel::level_tick(host, level);
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let pairs = holding().pairs();
     for (holder, thing) in pairs {
-        // An earlier pair's move may have ended this one.
+
         let still = holding().held_by(holder) == Some(thing);
         if !still {
             continue;
         }
-        // Finds a dying mob too, but nothing removed or in another level.
+
         let Some(entity) = level.entity_by_uuid(&*host, EntityUuid(thing)) else {
             continue;
         };
@@ -93,7 +81,6 @@ pub fn level_tick_post(host: &mut dyn ServerHost, level: LevelRef) {
     spiders::level_tick(host, level);
 }
 
-/// A player is found in whatever level they are in, any other holder only in `level`.
 fn find_holder(
     host: &dyn ServerHost,
     level: LevelRef,
@@ -107,7 +94,6 @@ fn find_holder(
     Some((level, entity))
 }
 
-/// Ends what no level's tick finds any more. Nothing in a level is touched here.
 pub fn server_tick(host: &mut dyn ServerHost, event: &ServerTickEvent<'_>) {
     if !matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
         return;
@@ -116,7 +102,7 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &ServerTickEvent<'_>) {
     let (pairs, gone) = holding().end_tick();
     spiders::server_tick();
     for (holder, thing) in pairs {
-        // On the way to another level it may be in none for a while.
+
         if gone.contains(&thing) && !travel::on_the_way(holder) {
             log::info!("{thing:x} let go: it is in no level that ticks");
             let_go(host, holder);
@@ -124,13 +110,10 @@ pub fn server_tick(host: &mut dyn ServerHost, event: &ServerTickEvent<'_>) {
     }
 }
 
-/// Asks for each entity's tick only while something is held.
 pub fn entity_tick_listened(event: &mut EntityTickListenedEvent) {
     event.listened |= holding().holds_any();
 }
 
-/// A held vanilla falling block does not tick, so it neither ages nor lands. That skips its
-/// move as well, which is done here instead.
 pub fn entity_tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent<'_>) -> Flow {
     if event.kind != FALLING_BLOCK {
         return Flow::Continue;
@@ -150,8 +133,6 @@ pub fn entity_tick_pre(host: &mut dyn ServerHost, event: &mut EntityTickPreEvent
     Flow::Continue
 }
 
-/// Lets go of what `holder` holds and leaves it its velocity, so a quick turn flings it.
-/// Nothing happens, and nothing is heard, when they hold nothing.
 pub fn drop(host: &mut dyn ServerHost, holder: EntityRef, with_sound: bool) {
     let Some(uuid) = holder.uuid(host) else {
         return;
@@ -164,7 +145,6 @@ pub fn drop(host: &mut dyn ServerHost, holder: EntityRef, with_sound: bool) {
     }
 }
 
-/// Lets go of what `holder` holds, as it is, with the drop sound.
 pub fn lose(host: &mut dyn ServerHost, holder: EntityRef) {
     if let Some(uuid) = holder.uuid(host)
         && let_go(host, uuid)
@@ -174,12 +154,9 @@ pub fn lose(host: &mut dyn ServerHost, holder: EntityRef) {
     }
 }
 
-/// Speeds up the fireball `holder` holds, if it is one. Only a player's drop does: one let go for
-/// another reason just keeps its velocity.
 fn send_off_fireball(host: &mut dyn ServerHost, holder: u128) {
     let held = holding().held_by(holder);
-    // The engine keeps a fireball going along its velocity, but has no call for its
-    // acceleration: it gets the first tick of the original's here.
+
     if let Some((_, entity)) = held.and_then(|thing| find(&*host, thing))
         && is_one_of(&*host, entity, &FIREBALLS)
         && let Some(velocity) = entity.velocity(&*host)
@@ -188,20 +165,18 @@ fn send_off_fireball(host: &mut dyn ServerHost, holder: u128) {
     }
 }
 
-/// True when `holder` held something.
 pub fn let_go(host: &mut dyn ServerHost, holder: u128) -> bool {
     let thing = holding().set_held(holder, None);
     let Some(thing) = thing else {
         return false;
     };
-    // Not found in a level that is not in place: there the cooldown runs out by itself.
+
     if let Some((_, entity)) = find(&*host, thing) {
         entity.set_portal_cooldown(host, 0);
     }
     true
 }
 
-/// Looks in the level in place only, for the engine finds nothing in the others.
 pub fn find(host: &dyn ServerHost, uuid: u128) -> Option<(LevelRef, EntityRef)> {
     host.levels().list_levels().into_iter().find_map(|level| {
         let entity = level.entity_by_uuid(host, EntityUuid(uuid))?;
@@ -215,7 +190,6 @@ pub fn is_one_of(host: &dyn ServerHost, entity: EntityRef, kinds: &[&str]) -> bo
         .is_some_and(|kind| kinds.contains(&&*kind.id(host)))
 }
 
-/// Holds `entity`, in the level in place, for one more tick. False when it has to be let go.
 fn hold(host: &mut dyn ServerHost, holder: EntityRef, entity: EntityRef) -> bool {
     let grip = grip(&*host, holder, entity);
     if !grip.holds() {
@@ -223,14 +197,12 @@ fn hold(host: &mut dyn ServerHost, holder: EntityRef, entity: EntityRef) -> bool
         return false;
     }
     let entity = brought_along(host, holder, entity).unwrap_or(entity);
-    // Refused for a kind the engine does not move: it stays held where it is.
+
     move_to_hold_point(host, holder, entity);
     entity.set_portal_cooldown(host, PORTAL_COOLDOWN);
     true
 }
 
-/// Brings a block in flight that is too far from where `holder` holds it to them, as the entity
-/// that takes its place.
 fn brought_along(
     host: &mut dyn ServerHost,
     holder: EntityRef,
@@ -244,10 +216,10 @@ fn brought_along(
     let point = hold_point(eyes, yaw.into(), pitch.into());
     let (who, old) = (holder.uuid(host)?, entity.uuid(host)?);
     let at = measured_position(&*host, entity)?;
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let may_bring = holding().may_bring(who);
     let frozen = host.tick_rate_is_frozen() == Some(true);
-    // One on its way to another level is replaced already.
+
     if !comes_along(at, point, may_bring, frozen) || crossing::involves(old) {
         return None;
     }
@@ -267,7 +239,6 @@ fn brought_along(
     brought
 }
 
-/// Whether `entity` is a player who died: once back they have the same UUID.
 pub fn is_dead_player(host: &dyn ServerHost, entity: EntityRef) -> bool {
     is_player(host, entity) && entity.is_alive(host) != Some(true)
 }

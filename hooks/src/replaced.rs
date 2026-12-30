@@ -1,10 +1,3 @@
-//! The blocks in flight that a copy has replaced, but that could not be removed before the server
-//! stopped.
-//!
-//! The two are in different levels, and only one level can be changed at a time: marks on the
-//! entities would leave a moment at which both survive a stop, or neither. So the server's stop
-//! decides once, for each pair, in a file of the world's. Until then the crossings in memory know.
-
 use crate::flying_block::KIND;
 use mod_api::*;
 use std::collections::BTreeSet;
@@ -13,11 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The UUIDs of those still to be removed, wherever they are saved.
 static REPLACED: Mutex<BTreeSet<u128>> = Mutex::new(BTreeSet::new());
 
-/// Whether the file could not be read when the server started: then what it says is not in
-/// `REPLACED`, and it must not be lost.
 static UNREAD: AtomicBool = AtomicBool::new(false);
 
 fn replaced() -> MutexGuard<'static, BTreeSet<u128>> {
@@ -43,19 +33,16 @@ pub fn server_started(host: &dyn ServerHost) {
     };
 }
 
-/// Whether `uuid` is one that is to be removed.
 pub fn contains(uuid: u128) -> bool {
     replaced().contains(&uuid)
 }
 
-/// `uuid` was removed.
 pub fn removed(uuid: u128) {
     replaced().remove(&uuid);
 }
 
-/// Writes down, before the worlds are saved, that `more` are not to come back either.
 pub fn server_stopping(host: &dyn ServerHost, more: impl IntoIterator<Item = u128>) {
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let mut list = std::mem::take(&mut *replaced());
     list.extend(more);
     let Some(file) = file(host) else {
@@ -64,7 +51,7 @@ pub fn server_stopping(host: &dyn ServerHost, more: impl IntoIterator<Item = u12
         }
         return;
     };
-    // Without the file both are there: twice is better than lost.
+
     if let Err(error) = save(&file, &mut list, UNREAD.load(Ordering::Relaxed)) {
         log::error!(
             "which {KIND} were replaced is not written down, {} more may be there twice: {error}",
@@ -73,8 +60,6 @@ pub fn server_stopping(host: &dyn ServerHost, more: impl IntoIterator<Item = u12
     }
 }
 
-/// Writes `list`. With `unread`, what the file says goes with it: when it still cannot be read, it
-/// stays as it is.
 fn save(file: &Path, list: &mut BTreeSet<u128>, unread: bool) -> io::Result<()> {
     if unread {
         list.extend(read(file)?);
@@ -84,7 +69,7 @@ fn save(file: &Path, list: &mut BTreeSet<u128>, unread: bool) -> io::Result<()> 
 
 fn read(file: &Path) -> io::Result<BTreeSet<u128>> {
     match std::fs::read(file) {
-        // A damaged line does not cost the others.
+
         Ok(bytes) => Ok(from_text(&String::from_utf8_lossy(&bytes))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
         Err(error) => Err(error),
@@ -106,7 +91,6 @@ fn write(file: &Path, list: &BTreeSet<u128>) -> io::Result<()> {
     std::fs::rename(part, file)
 }
 
-/// One UUID a line.
 fn to_text(list: &BTreeSet<u128>) -> String {
     list.iter().map(|uuid| format!("{uuid:032x}\n")).collect()
 }
@@ -132,13 +116,13 @@ mod tests {
     fn a_file_that_could_not_be_read_is_not_lost() {
         let folder = std::env::temp_dir().join(format!("gravrust_gun-u{}", std::process::id()));
         let file = folder.join("replaced.txt");
-        // A folder in its place cannot be read.
+
         std::fs::create_dir_all(&file).unwrap();
         assert!(read(&file).is_err());
         assert!(save(&file, &mut BTreeSet::from([7]), true).is_err());
         assert!(file.is_dir());
         std::fs::remove_dir(&file).unwrap();
-        // It can be again: both count.
+
         std::fs::write(&file, b"\xff\n05\n").unwrap();
         save(&file, &mut BTreeSet::from([7]), true).unwrap();
         assert_eq!(read(&file).unwrap(), BTreeSet::from([5, 7]));

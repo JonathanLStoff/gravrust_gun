@@ -1,32 +1,23 @@
-//! A gun in the main hand stops the normal clicks: no digging, hitting or using, by either hand.
-//!
-//! The window drops the clicks, so nothing is predicted; the server refuses the same actions
-//! from a client that sends them anyway. The gun's own `keys` read the clicks before they go.
-
 use mod_api::*;
 
 pub const GRAVITY_GUN: &str = "gravrust_gun:gravity_gun";
 pub const SUPERCHARGED: &str = "gravrust_gun:supercharged_gravity_gun";
 
-/// Opaque: the top byte is the opacity, and without one the line is invisible.
 const GREY: u32 = 0xFFAA_AAAA;
 
 fn is_gun_id(id: &str) -> bool {
     id == GRAVITY_GUN || id == SUPERCHARGED
 }
 
-/// Whether `stack` is one of the two guns.
 pub fn is_gun(host: &dyn Host, stack: &ItemStack) -> bool {
     is_gun_id(&stack.item().id(host))
 }
 
-/// Whether this window's player has a gun in the main hand.
 pub fn local_holds_gun(host: &dyn ClientHost) -> bool {
     host.local_held_stack(Hand::Main)
         .is_some_and(|held| is_gun(host, &held))
 }
 
-/// Whether the player whose action the server is handling has a gun in the main hand.
 fn acting_holds_gun(host: &dyn ServerHost) -> bool {
     host.acting_player()
         .and_then(|player| host.living(player.entity()))
@@ -51,7 +42,6 @@ fn without_clicks(input: ClickInput) -> ClickInput {
     }
 }
 
-/// Both phases: the queued clicks, and the held buttons that go on digging or using.
 pub fn client_click_input(
     host: &dyn ClientHost,
     event: &ClientClickInputEvent,
@@ -69,7 +59,6 @@ pub fn attack_entity(host: &dyn ServerHost, event: &mut AttackEntityEvent<'_>) -
     Flow::Continue
 }
 
-/// Told for each hand, before the block's use and the item's: the off hand is stopped too.
 pub fn right_click_block(host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
     if side_holds_gun(host) {
         event.cancelled = true;
@@ -78,7 +67,6 @@ pub fn right_click_block(host: HostSide, event: &mut RightClickBlockEvent<'_>) -
     Flow::Continue
 }
 
-/// The same for a use in the air.
 pub fn right_click_item(host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
     if side_holds_gun(host) {
         event.cancelled = true;
@@ -87,12 +75,10 @@ pub fn right_click_item(host: HostSide, event: &mut RightClickItemEvent<'_>) -> 
     Flow::Continue
 }
 
-/// `Consume`, as a `Fail` here still goes on to the entity.
 pub fn entity_interact(host: HostSide) -> Option<InteractionResult> {
     side_holds_gun(host).then_some(InteractionResult::Consume)
 }
 
-/// "Supercharged" right under the name.
 pub fn item_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
     if event.stack.item().id(host) == SUPERCHARGED {
         let at = event.lines.len().min(1);

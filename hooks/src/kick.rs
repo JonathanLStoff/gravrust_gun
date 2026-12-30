@@ -1,16 +1,11 @@
-//! The gun kicks up in its holder's view when attack is pressed, then settles.
-//!
-//! Only this window sees it, whether or not the server launches anything.
-
 use crate::held_gun::is_gun;
 use mod_api::*;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// How far one press turns the hand up, in degrees.
 const KICK: f32 = 10.0;
-/// What is left of the kick after a tick.
+
 const KEPT: f32 = 0.5;
-/// Under this many degrees the hand is at rest.
+
 const REST: f32 = 0.01;
 
 static ANGLE: Mutex<Kick> = Mutex::new(Kick::new());
@@ -19,14 +14,13 @@ fn kick() -> MutexGuard<'static, Kick> {
     ANGLE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// How far up the hand is turned, in degrees.
 #[derive(Debug)]
 struct Kick {
-    /// At the last tick.
+
     from: f32,
-    /// At the next one.
+
     to: f32,
-    /// What was pressed since the last tick, to rise by from the next one on.
+
     pressed: f32,
 }
 
@@ -39,8 +33,6 @@ impl Kick {
         }
     }
 
-    /// Adds to what is left of an earlier kick, as in the original. The press comes before its
-    /// tick's end, which must not halve it: the rise would never be drawn.
     fn press(&mut self) {
         self.pressed += KICK;
     }
@@ -59,7 +51,6 @@ impl Kick {
     }
 }
 
-/// This window's player pressed attack with a gun.
 pub fn launch_pressed() {
     kick().press();
 }
@@ -75,7 +66,6 @@ pub fn client_tick(host: &dyn ClientHost) {
     kick().tick();
 }
 
-/// Turns the main hand about the eye. Runs after whatever moves the hand: that offset turns too.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) {
     let render = &mut *event.render;
     if render.hand != Hand::Main || !render.stack.is_some_and(|stack| is_gun(host, stack)) {
@@ -89,7 +79,6 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) {
     render.rotation[0] += angle;
 }
 
-/// `offset` turned about the view's x axis (+y up, -z ahead), its front going up.
 fn turned_up(offset: [f32; 3], degrees: f32) -> [f32; 3] {
     let [x, y, z] = offset;
     let (sin, cos) = degrees.to_radians().sin_cos();
@@ -109,7 +98,7 @@ mod tests {
         let mut kick = Kick::new();
         kick.press();
         assert_eq!(through_the_tick(&kick), [0.0; 3]);
-        // The end of the tick of the press.
+
         kick.tick();
         assert_eq!(through_the_tick(&kick), [0.0, 5.0, 10.0]);
         kick.tick();

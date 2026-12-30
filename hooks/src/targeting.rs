@@ -1,18 +1,13 @@
-//! What the holder looks at, and whether the gun may take it.
-
 use crate::crossing;
 use crate::settings::{EntityMode, Settings, settings};
 use mod_api::*;
 
-/// The block in flight's entity type.
 const FLYING_BLOCK: &str = "gravrust_gun:block";
 
-/// How much wider than its box an entity is to the look.
 const BORDER: f64 = 0.1;
-/// The same for a fireball, which is easier to aim at.
+
 const FIREBALL_BORDER: f64 = 1.0;
 
-/// The entities, projectiles and displays apart, that a look passes through.
 const NOT_PICKED: [&str; 8] = [
     "minecraft:area_effect_cloud",
     "minecraft:evoker_fangs",
@@ -24,8 +19,6 @@ const NOT_PICKED: [&str; 8] = [
     "minecraft:ominous_item_spawner",
 ];
 
-/// Whether `kind` is a display. The original knows none, and some are only the picture of a
-/// block in flight: the gun acts as if there were none.
 pub fn is_display(kind: &str) -> bool {
     matches!(
         kind,
@@ -37,17 +30,14 @@ fn is_picked(kind: &str) -> bool {
     !is_display(kind) && !NOT_PICKED.contains(&kind)
 }
 
-/// What a look ends at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target<E = EntityRef> {
     Entity(E),
     Block([i32; 3]),
-    /// Nothing within the range. Not the same as a target the gun cannot take.
+
     Nothing,
 }
 
-/// The nearest of `entities`, if it is nearer than `block`. Each comes with its distance
-/// from the eyes.
 fn nearest<E>(
     block: Option<([i32; 3], f64)>,
     entities: impl IntoIterator<Item = (E, f64)>,
@@ -61,28 +51,24 @@ fn nearest<E>(
     }
 }
 
-/// Whether `point` is inside the box from `low` to `high`, grown by `border`.
 fn inside(point: [f64; 3], [low, high]: [[f64; 3]; 2], border: f64) -> bool {
     (0..3).all(|i| point[i] > low[i] - border && point[i] < high[i] + border)
 }
 
-/// How far `entity`'s box is grown for the look, or None when a look passes through it.
 pub fn border(host: &dyn ServerHost, entity: EntityRef) -> Option<f64> {
     let kind = entity.kind(host)?.id(host);
-    // The dragon itself is not hit, its parts are. They share its type.
+
     if !is_picked(&kind) || entity.is_multipart(host)? {
         return None;
     }
     if host.projectile(entity).is_none() || kind == "minecraft:shulker_bullet" {
         return Some(BORDER);
     }
-    // Of the projectiles only those a player can hit back.
+
     host.entity_type_in_tag(&kind, "minecraft:redirectable_projectile")
         .then_some(FIREBALL_BORDER)
 }
 
-/// What `living`, a player or a mob, looks at within `range` blocks. Blocks count by their
-/// outline, so tall grass stops the look; fluids do not.
 pub fn look_target(host: &dyn ServerHost, living: EntityRef, range: f64) -> Target {
     look(host, living, range).unwrap_or(Target::Nothing)
 }
@@ -112,14 +98,14 @@ fn look(host: &dyn ServerHost, living: EntityRef, range: f64) -> Option<Target> 
     let mut entities = Vec::new();
     for margin in [BORDER, FIREBALL_BORDER] {
         let hits = level.ray_trace_entities(host, eyes, end, margin, Some(living))?;
-        // Nearest first, so the first that counts is enough.
+
         entities.extend(
             hits.iter()
                 .find(|hit| border(host, hit.entity) == Some(margin))
                 .map(|hit| (hit.entity, hit.distance)),
         );
     }
-    // The trace leaves out the boxes it starts in. Neither gives spectators.
+
     let around = level.entities_in(
         host,
         eyes.map(|at| at - FIREBALL_BORDER),
@@ -139,13 +125,11 @@ fn look(host: &dyn ServerHost, living: EntityRef, range: f64) -> Option<Target> 
     Some(nearest(block, entities))
 }
 
-/// Whether `entity` is a block on its way to another level, which nothing may take or move now.
 pub fn is_crossing(host: &dyn ServerHost, entity: EntityRef) -> bool {
-    // One that crosses was asked for its UUID, so it is known.
+
     entity.known_uuid(host).is_some_and(crossing::frozen)
 }
 
-/// Whether the guns may take `entity`, by the settings in force.
 pub fn can_grab(host: &dyn ServerHost, entity: EntityRef) -> bool {
     !is_crossing(host, entity)
         && entity.kind(host).is_some_and(|kind| {
@@ -157,7 +141,7 @@ pub fn can_grab(host: &dyn ServerHost, entity: EntityRef) -> bool {
 fn grabbable(kind: &str, living: bool, settings: &Settings) -> bool {
     match kind {
         _ if is_display(kind) => false,
-        // The dragon's parts have its type.
+
         "minecraft:painting" | "minecraft:ender_dragon" => false,
         "minecraft:player" if !settings.grab_players => false,
         FLYING_BLOCK => true,

@@ -1,5 +1,3 @@
-//! Pulling from a distance, while use stays down after a pick up that found nothing.
-
 use crate::flying_block::{PULLED_AGE, set_age, take_block};
 use crate::gun::{PICK_UP_SOUND, block_passes, can_pay, is_full_cube, pay, play_at};
 use crate::held::{holding, measured_position};
@@ -9,16 +7,14 @@ use crate::settings::settings;
 use crate::targeting::{Target, can_grab, look_target};
 use mod_api::*;
 
-/// From here on, feet to the thing's measured position, the thing is held.
 const HELD_WITHIN: f64 = 4.0;
-/// Fuel is taken when the game time divides by this.
+
 const FUEL_EVERY: i64 = 10;
 const PULLABLE_SHAPES: &str = "gravrust_gun:pullable_shapes";
 
-/// How strongly one of the guns pulls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pull {
-    /// How far it reaches, in blocks.
+
     range: f64,
     strength: f64,
 }
@@ -33,14 +29,12 @@ const CHARGED: Pull = Pull {
 };
 
 impl Pull {
-    /// What one tick adds to the velocity of a thing `distance` away, when `way` leads from
-    /// it to the player.
+
     fn added(self, way: [f64; 3], distance: f64) -> [f64; 3] {
         way.map(|along| along * self.strength * self.range / distance)
     }
 }
 
-/// From a thing to the player: to their feet for x and z, for y from its middle to the eyes.
 fn way(feet: [f64; 3], eye_y: f64, thing: [f64; 3], [low, high]: [[f64; 3]; 2]) -> [f64; 3] {
     [
         feet[0] - thing[0],
@@ -49,17 +43,15 @@ fn way(feet: [f64; 3], eye_y: f64, thing: [f64; 3], [low, high]: [[f64; 3]; 2]) 
     ]
 }
 
-/// What a level's tick does with a puller.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Turn {
     Pull,
-    /// They are in another level: that one's tick is theirs.
+
     Skip,
-    /// They have changed level since they began.
+
     End,
 }
 
-/// `before` is the level they pulled in until now, None on the first tick of a pull.
 fn turn<L: PartialEq>(before: Option<L>, now: L, ticking: L) -> Turn {
     let moved = before.as_ref().is_some_and(|before| *before != now);
     if now == ticking {
@@ -71,12 +63,11 @@ fn turn<L: PartialEq>(before: Option<L>, now: L, ticking: L) -> Turn {
     }
 }
 
-/// One tick for everyone who pulls in `level`, after everything held there has been moved.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let pulling: Vec<u128> = holding().pulling.iter().copied().collect();
     for uuid in pulling {
-        // Players are found in any level.
+
         let player = host.player(uuid).map(PlayerRef::entity);
         let now = player.and_then(|player| player.level(&*host));
         let (Some(player), Some(now)) = (player, now) else {
@@ -113,7 +104,6 @@ fn end(player: u128) {
     holding.pulling_in.remove(&player);
 }
 
-/// Whether the gun in `player`'s main hand is the supercharged one; None without a gun.
 fn gun_in_hand(host: &dyn ServerHost, player: EntityRef) -> Option<bool> {
     let hand = host
         .living(player)?
@@ -121,7 +111,6 @@ fn gun_in_hand(host: &dyn ServerHost, player: EntityRef) -> Option<bool> {
     is_gun(host, &hand).then(|| hand.item().id(host) == SUPERCHARGED)
 }
 
-/// None when nothing happened this tick; the player goes on pulling all the same.
 fn pull(
     host: &mut dyn ServerHost,
     uuid: u128,
@@ -139,7 +128,7 @@ fn pull(
             pull_entity(host, uuid, level, player, entity, gun)
         }
         Target::Block(pos) if supercharged && can_tear_out(&*host, level, pos) => {
-            // Known to be there before the block goes, taken only once it did.
+
             if !can_pay(&*host, player) {
                 return None;
             }
@@ -176,7 +165,7 @@ fn pull_entity(
     }
     let eyes = player.eye_position(&*host)?;
     let added = gun.added(way(feet, eyes[1], at, entity.bounding_box(&*host)?), off);
-    // A player's own client moves them, so it has to be told.
+
     let pulled = host.living(entity).and_then(|living| living.player(&*host));
     let moved = match pulled {
         Some(pulled) => {
@@ -188,8 +177,6 @@ fn pull_entity(
     moved.then_some(())
 }
 
-/// Whether the supercharged gun may tear out the block at `pos`: the rules of a near pick
-/// up, but fewer shapes.
 fn can_tear_out(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
     settings().charged_grabbing
         && block_passes(host, level, pos)
@@ -201,7 +188,6 @@ fn has_pullable_shape(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> 
     Some(is_full_cube(host, level, pos)? || host.block_in_tag(block, PULLABLE_SHAPES) == Some(true))
 }
 
-/// The fuel for one tick: it must be there every tick, but is taken only on some.
 fn fuel(host: &mut dyn ServerHost, level: LevelRef, player: EntityRef) -> bool {
     if level.game_time(&*host).is_some_and(takes_fuel) {
         pay(host, player, false)
@@ -241,7 +227,7 @@ mod tests {
 
     #[test]
     fn each_gun_adds_its_own_velocity() {
-        // 8 blocks off: 0.01 * 10 / 8 and 0.02 * 15 / 8 of the way.
+
         close(NORMAL.added([8.0, 1.0, -4.0], 8.0), [0.1, 0.0125, -0.05]);
         close(CHARGED.added([8.0, 1.0, -4.0], 8.0), [0.3, 0.0375, -0.15]);
     }

@@ -1,9 +1,3 @@
-//! A block in flight: the `gravrust_gun:block` entity.
-//!
-//! It is the block while it is out of the world: it carries its state, which `block_look`
-//! shows, and its block entity's data, which stays on the server. `take_block` makes one, its tick
-//! moves it and sets it down again.
-
 use crate::block_look;
 use crate::crossing;
 use crate::held::holding;
@@ -18,61 +12,55 @@ const PATH: &str = "block";
 pub const KIND: &str = "gravrust_gun:block";
 
 const SIZE: f64 = 0.925;
-/// From its feet to its middle, by which it chooses its cell.
+
 const MIDDLE: f64 = 0.4625;
-/// The original's tracking range of 160 blocks.
+
 const TRACKING_CHUNKS: i32 = 10;
 const UPDATE_INTERVAL: i32 = 5;
 
 const GRAVITY: f64 = 0.04;
 const DRAG: f64 = 0.98;
-/// What is left of its way across when it tries to land.
+
 const LANDING_SLOWDOWN: f64 = 0.7;
-/// The ticks a block in flight whose block is not known is kept, in the hope that it will be.
+
 const GIVE_UP: u32 = 5 * 60 * 20;
-/// Below this it is gone for good.
+
 const LOWEST: f64 = -500.0;
-/// The age a block pulled from a distance is kept at, so that it neither falls nor lands.
+
 pub const PULLED_AGE: i32 = -2;
-/// Less than this off the way asked for is rounding, not a collision.
+
 const TOUCH: f64 = 1.0e-5;
 
-/// What only the server knows of it.
 #[derive(Clone, Debug, Default, PartialEq, Wire)]
 struct Flying {
-    /// Not saved: after a reload it starts at 0 again.
+
     age: i32,
-    /// Whether something stopped it on its last move. Not saved either.
+
     stopped: bool,
-    /// The data of its block entity, for as long as it is not back in the world.
+
     block_entity: Option<Compound>,
-    /// A copy made in another level, while the one it was made from is still there too.
+
     copy: bool,
 }
 
-/// All that a block in flight takes along to another level.
 #[derive(Clone, Debug, Default)]
 pub struct Cargo {
     state: Compound,
     flying: Flying,
 }
 
-/// What a block in flight carries, in memory too.
 #[derive(Clone, Debug, Default)]
 struct Kept {
-    /// The entity's id, which stays the same when it is moved to another level.
+
     id: u32,
     cargo: Cargo,
 }
 
-/// A second copy of what each block in flight carries. The engine drops the attachments of one that
-/// a command moves to another level, for it is no longer found in the level it left: that must not
-/// cost a player what is in it.
 #[derive(Debug, Default)]
 struct Carrying {
-    /// By UUID.
+
     kept: HashMap<u128, Kept>,
-    /// For how many ticks the block an entity, by id, carries was not known.
+
     unknown: HashMap<u32, u32>,
 }
 
@@ -112,24 +100,20 @@ impl Carrying {
         self.unknown.remove(&id);
     }
 
-    /// What `id` carries is a block there is.
     fn known(&mut self, id: u32) {
         self.unknown.remove(&id);
     }
 
-    /// For how many ticks the block of `id` was not known.
     fn missed(&self, id: u32) -> u32 {
         self.unknown.get(&id).copied().unwrap_or(0)
     }
 
-    /// `id` takes the place of one whose block was not known for `ticks`: the count goes on.
     fn go_on_missing(&mut self, id: u32, ticks: u32) {
         if ticks > 0 {
             self.unknown.insert(id, ticks);
         }
     }
 
-    /// One more tick in which the block of `id` is not known: how many there were.
     fn miss(&mut self, id: u32) -> u32 {
         let ticks = self.unknown.entry(id).or_default();
         *ticks += 1;
@@ -149,7 +133,6 @@ pub fn server_stopped() {
     *carrying() = Carrying::default();
 }
 
-/// What `entity`'s attachments say it carries; None when they say nothing.
 fn attached(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Cargo> {
     let holder = Holder::Entity(entity.id());
     let read = BLOCK_STATE.get(host, holder).and_then(|state| {
@@ -157,7 +140,7 @@ fn attached(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Cargo> {
         Ok(Cargo { state, flying })
     });
     match read {
-        // Without a state it is nothing.
+
         Ok(cargo) => name(&cargo.state).is_some().then_some(cargo),
         Err(error) => {
             log::debug!(
@@ -169,7 +152,6 @@ fn attached(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Cargo> {
     }
 }
 
-/// As `cargo`, and keeps the two copies of it alike.
 fn keep_cargo(host: &mut dyn ServerHost, entity: EntityRef, uuid: Option<u128>) -> Option<Cargo> {
     if let Some(cargo) = attached(host, entity) {
         if let Some(uuid) = uuid {
@@ -177,16 +159,16 @@ fn keep_cargo(host: &mut dyn ServerHost, entity: EntityRef, uuid: Option<u128>) 
         }
         return Some(cargo);
     }
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let kept = carrying().of(uuid, entity.id()).cloned();
     let cargo = kept?;
     let holder = Holder::Entity(entity.id());
-    // The contents first: with a state alone it would land empty.
+
     let back = FLYING
         .set(host, holder, cargo.flying.clone())
         .and_then(|()| BLOCK_STATE.set(host, holder, cargo.state.clone()));
     match back {
-        // The engine may drop them again each tick, for as long as the level left lists it.
+
         Ok(()) => {
             if first_time("given back", uuid.unwrap_or(entity.id().into())) {
                 log::info!(
@@ -203,7 +185,6 @@ fn keep_cargo(host: &mut dyn ServerHost, entity: EntityRef, uuid: Option<u128>) 
     Some(cargo)
 }
 
-/// Changes what a block in flight knows of its flight, in both copies.
 fn change_flight<R>(
     host: &mut dyn ServerHost,
     entity: EntityRef,
@@ -220,7 +201,6 @@ fn change_flight<R>(
     }
 }
 
-/// Removes a block in flight that is not to come back: what it carried is somewhere else, or gone.
 pub fn discard(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     let uuid = entity.uuid(host);
     let gone = entity.discard(host);
@@ -262,9 +242,6 @@ static FLYING: AttachmentType<Flying> = AttachmentType {
     sync: false,
 };
 
-/// The block state it carries, as a structure file has it: `Name`, and `Properties` if the
-/// block has any. Empty until it is set. The client is sent it too, for a renderer once the engine
-/// asks one of a declared entity.
 pub static BLOCK_STATE: AttachmentType<Compound> = AttachmentType {
     namespace: "gravrust_gun",
     name: "block_state",
@@ -322,10 +299,6 @@ pub fn register(r: &mut dyn Registrar, _ctx: &RegistrationContext) {
     }
 }
 
-/// Takes the block at `pos` out of the world and gives it back as an entity, with its state
-/// and all its block entity holds. Which blocks may be taken is the caller's to say.
-///
-/// All or nothing: with None the block is where it was, as it was.
 pub fn take_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<EntityRef> {
     let state = level.block_state(&*host, pos)?;
     let saved = host.block_state_nbt(state)?;
@@ -334,7 +307,7 @@ pub fn take_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> 
     }
     let left_behind = host.block_state_id(left_behind(&saved))?;
     let block_entity = match host.block_entity(level, pos) {
-        // One that cannot be read must not be lost: then the block stays.
+
         Some(entity) => Some(entity.data(&*host)?),
         None => None,
     };
@@ -355,7 +328,7 @@ pub fn take_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> 
         };
         let taken = BLOCK_STATE.set(host, holder, as_taken(saved)).is_ok()
             && FLYING.set(host, holder, flying).is_ok()
-            // First, or the block would spill what the entity already carries.
+
             && (!had_data || level.remove_block_entity(host, pos))
             && level.set_block(host, pos, left_behind, update()) == Ok(true);
         if taken {
@@ -370,7 +343,7 @@ pub fn take_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> 
         block_look::in_flight(entity, level);
         return Some(entity);
     }
-    // Another mod kept it out of the world, which only shows now.
+
     if first_time("not let in", place(pos)) {
         log::warn!("{KIND} was not let in at {pos:?}: the block is put back");
     }
@@ -382,14 +355,11 @@ pub fn take_block(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> 
     None
 }
 
-/// What the block in flight `entity` carries; None when nothing is known of it.
 pub fn cargo(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Cargo> {
     let uuid = entity.uuid(host);
     attached(host, entity).or_else(|| carrying().of(uuid, entity.id()).cloned())
 }
 
-/// Makes a copy of a block in flight in `level`, the one in place, its middle at `at`. It is
-/// marked as one until `confirm`.
 pub fn spawn_copy(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -415,16 +385,12 @@ pub fn spawn_copy(
             Err(())
         }
     });
-    // Another mod may have kept it out of the world, which only shows now.
+
     let copy = copy.ok().filter(|copy| copy.position(&*host).is_some())?;
     block_look::in_flight(copy, level);
     Some(copy)
 }
 
-/// Replaces the block in flight `entity` by one like it in the same `level`, the one in place, its
-/// middle at `at`. All or nothing: with None it is where it was.
-///
-/// The engine says it teleports a declared entity within its level, but leaves it where it is.
 pub fn bring(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -442,21 +408,16 @@ pub fn bring(
     None
 }
 
-/// Makes the copy `entity` a block in flight like any other. False when it carries nothing.
 pub fn confirm(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     cargo(host, entity).is_some()
         && FlyingBlock::edit_state(host, entity, |_, flying| flying.copy = false).is_ok()
 }
 
-/// Sets how old a block in flight is: from below 0 it does not fall or land until it is past
-/// 0 again. False when `entity` is not one.
 pub fn set_age(host: &mut dyn ServerHost, entity: EntityRef, age: i32) -> bool {
     is_flying_block(&*host, entity)
         && FlyingBlock::edit_state(host, entity, |_, flying| flying.age = age).is_ok()
 }
 
-/// Whether `entity` is a block in flight that the ground, a wall or a ceiling stopped on its
-/// last move. The engine does not tell this of things that are not living.
 pub fn ran_into_something(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     is_flying_block(&*host, entity)
         && FLYING
@@ -464,7 +425,6 @@ pub fn ran_into_something(host: &mut dyn ServerHost, entity: EntityRef) -> bool 
             .is_ok_and(|flying| flying.stopped)
 }
 
-/// Whether `entity` is a block in flight.
 pub fn is_flying_block(host: &dyn Host, entity: EntityRef) -> bool {
     entity.kind(host).is_some_and(|kind| kind.id(host) == KIND)
 }
@@ -498,7 +458,6 @@ fn is_air(state: &Compound) -> bool {
     )
 }
 
-/// What stands in its place once the block is taken.
 fn left_behind(state: &Compound) -> &'static str {
     if property(state, "waterlogged").as_deref() == Some("true") {
         "minecraft:water"
@@ -507,9 +466,8 @@ fn left_behind(state: &Compound) -> &'static str {
     }
 }
 
-/// The state a block has once it is alone: dry, and half of a double chest is a whole one.
 fn as_taken(mut state: Compound) -> Compound {
-    // Slabs have a `type` as well, but never these.
+
     let half = matches!(property(&state, "type").as_deref(), Some("left" | "right"));
     let wet = property(&state, "waterlogged").is_some();
     if let Some(Tag::Compound(properties)) = state.get(&"Properties".into()) {
@@ -525,17 +483,14 @@ fn as_taken(mut state: Compound) -> Compound {
     state
 }
 
-/// Where the block is in its flight, after its move and before it lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Step {
     velocity: [f64; 3],
-    /// Something was in its way.
+
     stopped: bool,
     lands: bool,
 }
 
-/// One tick's numbers: `asked` is its velocity, `moved` how far it got by it, `free` whether
-/// nobody holds it and it is old enough to fall.
 fn step(asked: [f64; 3], moved: [f64; 3], free: bool, mode: BlockMode) -> Step {
     let stopped: [bool; 3] = std::array::from_fn(|i| (asked[i] - moved[i]).abs() > TOUCH);
     let mut velocity: [f64; 3] = std::array::from_fn(|i| if stopped[i] { 0.0 } else { asked[i] });
@@ -559,16 +514,14 @@ fn step(asked: [f64; 3], moved: [f64; 3], free: bool, mode: BlockMode) -> Step {
     }
 }
 
-/// What becomes of a block that lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Landing {
-    /// A piston is moving through its cell: it tries again.
+
     Wait,
     Place,
     Drop,
 }
 
-/// `there` is the block in its cell, none outside the world's height.
 fn landing(block: &str, there: Option<&str>, replaceable: bool, survives: bool) -> Landing {
     match there {
         Some("minecraft:moving_piston") => Landing::Wait,
@@ -584,20 +537,17 @@ fn is_portal(block: &str) -> bool {
     )
 }
 
-/// How far around a portal a block looks for a place: past the rim of the End's exit portal.
 const PORTAL_REACH: i32 = 4;
 
-/// What a cell next to a portal is good for, the best last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Room {
-    /// The block cannot stand there, but its item can lie there.
+
     Item,
-    /// The block can stand there, with nothing under it.
+
     Air,
     Ground,
 }
 
-/// The cells around `pos`, the nearest first.
 fn around(pos: [i32; 3]) -> Vec<[i32; 3]> {
     let mut offsets = Vec::new();
     for y in -1..=PORTAL_REACH {
@@ -613,7 +563,6 @@ fn around(pos: [i32; 3]) -> Vec<[i32; 3]> {
     offsets.into_iter().map(cell).collect()
 }
 
-/// The nearest of the best of `cells`, and what it is good for.
 fn best_room(
     cells: Vec<[i32; 3]>,
     mut room: impl FnMut([i32; 3]) -> Option<Room>,
@@ -633,7 +582,6 @@ fn best_room(
     best
 }
 
-/// The middle of a block in flight whose feet are at `feet`.
 pub fn middle(feet: [f64; 3]) -> [f64; 3] {
     [feet[0], feet[1] + MIDDLE, feet[2]]
 }
@@ -683,12 +631,12 @@ fn tick(host: &mut dyn ServerHost, entity: EntityRef) {
         (flying.age, flying.stopped)
     });
     let Some((age, was_stopped)) = before else {
-        // Nothing is lost by waiting for the next tick.
+
         return;
     };
 
     let asked = entity.velocity(&*host).unwrap_or_default();
-    // Not moved at all, it touched nothing either.
+
     let moved = entity
         .displace(host, asked, MoveCause::SelfMovement)
         .unwrap_or(asked);
@@ -705,8 +653,6 @@ fn tick(host: &mut dyn ServerHost, entity: EntityRef) {
     }
 }
 
-/// `entity` stays where it is while its block is not known: that may pass. After `GIVE_UP` ticks it
-/// goes, and what was in it is thrown out as far as that is known.
 fn unknown_block(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -729,7 +675,6 @@ fn unknown_block(
     }
 }
 
-/// The name of the block at `pos` and whether another may take its place.
 fn cell(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> (Option<String>, bool) {
     let name = level.block(host, pos).map(|key| key.id(host).to_string());
     let state = level.block_state(host, pos);
@@ -737,7 +682,6 @@ fn cell(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> (Option<String
     (name, replaceable == Some(true))
 }
 
-/// What becomes of `block` in the cell `pos`.
 fn landing_at(
     host: &dyn ServerHost,
     level: LevelRef,
@@ -750,8 +694,6 @@ fn landing_at(
     landing(block, there.as_deref(), replaceable, survives)
 }
 
-/// Where a block that came down inside the portal at `pos` goes instead: it cannot stand in a
-/// portal, and its items would be sent off to the other side at once.
 fn beside_portal(
     host: &dyn ServerHost,
     level: LevelRef,
@@ -765,7 +707,7 @@ fn beside_portal(
             return None;
         }
         let (under, under_free) = cell(host, level, [at[0], at[1] - 1, at[2]]);
-        // On top of one it would cover it, and an item would fall in.
+
         if under.as_deref().is_some_and(is_portal) {
             return None;
         }
@@ -777,8 +719,6 @@ fn beside_portal(
     })
 }
 
-/// Sets the block down in the cell of `at`, or drops it and what it holds there. Inside a portal
-/// that is done beside it, and with no room there it stays in flight.
 fn land(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -807,7 +747,7 @@ fn land(
     if landing == Landing::Wait {
         return;
     }
-    // The entity out of the world first, so nothing is there twice.
+
     if !discard(host, entity) {
         if first_time("does not land", place(pos)) {
             log::warn!("{KIND} at {at:?} could not be removed: it does not land yet");
@@ -831,7 +771,6 @@ fn land(
     }
 }
 
-/// Gives the block just set down its data. False when it did not take it.
 fn put_back(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], data: &Compound) -> bool {
     let Some(entity) = host.block_entity(level, pos) else {
         log::warn!("the block set down at {pos:?} keeps no data any more");
@@ -839,7 +778,7 @@ fn put_back(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], data: &Co
     };
     match entity.replace_data(host, data.clone()) {
         Ok(true) => true,
-        // Nothing to change, or it does not take data at all.
+
         Ok(false) => entity.data(&*host).as_ref() == Some(data),
         Err(error) => {
             log::error!("the block set down at {pos:?} lost its data: {error:?}");
@@ -852,7 +791,7 @@ fn drop_item(host: &mut dyn ServerHost, level: LevelRef, block: &str, [x, y, z]:
     let key = Identifier::parse(block)
         .ok()
         .and_then(|id| host.item_key(&id));
-    // A block without an item drops nothing.
+
     if let Some(stack) = key.and_then(|key| ItemStack::new(key, 1))
         && let Err(error) = level.spawn_item(host, x, y, z, stack, 10)
     {
@@ -860,11 +799,10 @@ fn drop_item(host: &mut dyn ServerHost, level: LevelRef, block: &str, [x, y, z]:
     }
 }
 
-/// Throws out what the block entity data `data` holds, in lots.
 fn spill(host: &mut dyn ServerHost, level: LevelRef, data: &Compound, at: [f64; 3]) {
     for stack in contents(host, level, data, at) {
         let count = stack.count();
-        // Drawn before anything spawns: a spawn draws from the same random.
+
         let throws = level
             .with_random(host, |random| {
                 let from = [(); 3].map(|()| f64::from(random.next_float() * 0.8 + 0.1));
@@ -892,7 +830,6 @@ fn spill(host: &mut dyn ServerHost, level: LevelRef, data: &Compound, at: [f64; 
     }
 }
 
-/// A stack of `count` in lots of 10 to 30, the last one what is left; `roll` gives 0 to 20.
 fn lots(count: u32, mut roll: impl FnMut() -> u32) -> Vec<u32> {
     let mut left = count;
     let mut lots = Vec::new();
@@ -904,7 +841,6 @@ fn lots(count: u32, mut roll: impl FnMut() -> u32) -> Vec<u32> {
     lots
 }
 
-/// The stacks in the block entity data `data`; loot not rolled yet is rolled now.
 fn contents(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -929,7 +865,6 @@ fn contents(
         .collect()
 }
 
-/// The loot table a container is still to be filled from.
 fn unrolled(data: &Compound) -> Option<String> {
     if data.get(&"Items".into()).is_some() {
         return None;
@@ -967,7 +902,6 @@ fn read_stack(host: &dyn ServerHost, item: &Compound) -> Option<ItemStack> {
     Some(stack)
 }
 
-/// The block state `entity` carries, as a structure file has it; None when it is not known.
 pub fn carried_state(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Compound> {
     cargo(host, entity).map(|cargo| cargo.state)
 }
@@ -1029,7 +963,7 @@ mod tests {
             [BlockMode::Falls, BlockMode::Snaps, BlockMode::Floats]
                 .map(|mode| step(asked, moved, true, mode).lands)
         };
-        // On the ground, against a wall, against a ceiling, in the air.
+
         assert_eq!(lands([0.0, -0.5, 0.0], [0.0, -0.2, 0.0]), [true; 3]);
         assert_eq!(lands([0.5, 0.0, 0.0], [0.1, 0.0, 0.0]), [false, true, true]);
         assert_eq!(lands([0.0, 0.5, 0.0], [0.0, 0.1, 0.0]), [false, true, true]);
@@ -1074,7 +1008,6 @@ mod tests {
         assert!(!cells().contains(&[0, 101, 8]));
         assert!(cells()[..6].contains(&[0, 101, 7]));
 
-        // A wall of portal from 101 to 103 on ground at 100: in front of it, not in it.
         let wall = |[_, y, z]: [i32; 3]| match (y, z) {
             (..=100, _) | (_, 8) => None,
             (101, _) => Some(Room::Ground),
@@ -1133,12 +1066,12 @@ mod tests {
         let mut carrying = Carrying::default();
         assert_eq!([carrying.miss(40), carrying.miss(40)], [1, 2]);
         assert_eq!(carrying.miss(41), 1);
-        // A block of a mod that is gone is read each tick, and still not known.
+
         carrying.keep(1, 40, Cargo::default());
         assert_eq!(carrying.miss(40), 3);
         carrying.known(40);
         assert_eq!(carrying.miss(40), 1);
-        // Brought to its holder as another entity, it waits on.
+
         carrying.miss(40);
         let missed = carrying.missed(40);
         carrying.forget(Some(1), 40);

@@ -1,6 +1,6 @@
 # GravRust Gun
 
-Rust port of iChun's **Gravity Gun** for the Horizon engine.
+Pick up blocks and entities, carry them in front of you and launch them.
 
 ## Screenshots
 
@@ -8,7 +8,7 @@ Rust port of iChun's **Gravity Gun** for the Horizon engine.
 
 ## Installing
 
-Install `gravrust_gun` from the **Horizon Launcher** Mods browser or download the latest `.hmod` release from [`JonathanLStoff/rekkit` releases](https://github.com/JonathanLStoff/rekkit/releases/tag/gravrust_gun) and place it in `horizon-native-mods/`.
+Install `gravrust_gun` from the **Horizon Launcher** Mods browser or download the latest `.hmod` release from [Releases](https://github.com/JonathanLStoff/gravrust_gun/releases/latest) and place it in `horizon-native-mods/`.
 
 ## Building from Source
 

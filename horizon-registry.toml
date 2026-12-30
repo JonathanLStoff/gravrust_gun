@@ -6,7 +6,7 @@ summary = "Pick up blocks and entities, carry them in front of you and launch th
 description = """
 # GravRust Gun
 
-Rust port of iChun's **Gravity Gun** for the Horizon engine.
+Pick up blocks and entities, carry them in front of you and launch them.
 """
 authors = ["Taylor Gratzer (@Nickardson)", "Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
 license = "MIT"

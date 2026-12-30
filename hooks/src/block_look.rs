@@ -1,9 +1,3 @@
-//! How a block in flight looks: the block it was, in its state, full size and never turned.
-//!
-//! The engine draws no entity type a mod declares on a client: a renderer registered for one is
-//! never asked. So each block in flight is followed by a `minecraft:block_display` that shows its
-//! state. The display is only a picture: it is never saved, and goes when the block does.
-
 use crate::flying_block::{KIND, carried_state, middle};
 use mod_api::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -11,18 +5,14 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 const DISPLAY: &str = "minecraft:block_display";
 
-/// From the middle of the entity, where the display is and takes its light, to the block's
-/// lower north-west corner.
 const CORNER: [f32; 3] = [-0.5; 3];
-/// The ticks a client takes to move it to where it was last told.
+
 const GLIDE: i32 = 2;
-/// Times 64 blocks: seen from as far as the block itself is tracked.
+
 const VIEW_RANGE: f32 = 2.5;
 
-/// On each of our displays, to know one that came back from a save.
 const MARK: &str = "gravrust_gun.picture";
 
-/// A block in flight and what shows it.
 #[derive(Debug, PartialEq)]
 struct Picture<E, L> {
     block: E,
@@ -30,12 +20,11 @@ struct Picture<E, L> {
     display: Option<E>,
 }
 
-/// Every block in flight that has been seen, by the level it was seen in.
 #[derive(Debug)]
 struct Pictures<E, L>(Vec<Picture<E, L>>);
 
 impl<E: Copy + PartialEq, L: Copy + PartialEq> Pictures<E, L> {
-    /// One that has changed level gets a new picture: the old level removes the old one.
+
     fn see(&mut self, block: E, level: L) {
         let known = |picture: &Picture<E, L>| picture.block == block && picture.level == level;
         if !self.0.iter().any(known) {
@@ -66,15 +55,12 @@ fn pictures() -> MutexGuard<'static, Pictures<EntityRef, DimensionKey>> {
     PICTURES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Told when a block in flight is made and in each of its ticks: from the first on it is shown.
 pub fn in_flight(block: EntityRef, level: LevelRef) {
     pictures().see(block, level.dimension());
 }
 
-/// Puts the displays in `level`, which has just ticked, where their blocks are now, and removes
-/// those whose block is gone, for whatever reason.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let here = pictures().take(level.dimension());
     for mut picture in here {
         if follow(host, level, &mut picture) || !remove(host, &picture) {
@@ -83,7 +69,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// False when the block is not in `level` any more.
 fn follow(
     host: &mut dyn ServerHost,
     level: LevelRef,
@@ -108,20 +93,16 @@ fn follow(
     true
 }
 
-/// False when the display is still there: the next tick tries again.
 fn remove(host: &mut dyn ServerHost, picture: &Picture<EntityRef, DimensionKey>) -> bool {
     picture
         .display
         .is_none_or(|display| !host.entity_is_valid(display) || display.discard(host))
 }
 
-/// Whether `entity` is one of our displays, which stay in the level of their block.
 pub fn is_ours(entity: EntityRef) -> bool {
     pictures().shows_with(entity)
 }
 
-/// Keeps out a display of ours that comes from a save. None is ever saved on purpose, and its
-/// block, if there still is one, gets a new one.
 pub fn entity_join_level(host: &dyn ServerHost, event: &EntityJoinLevelEvent<'_>) -> Flow {
     let left_over = event.loaded_from_disk
         && event.kind == DISPLAY
@@ -167,7 +148,6 @@ fn show(
     Some(display)
 }
 
-/// What the display is summoned with, `state` as a structure file has it.
 fn display_data(state: Compound) -> Compound {
     let floats = |values: &[f32]| {
         Tag::List(
@@ -197,7 +177,6 @@ pub fn server_stopped() {
     LAST_SHOWN.store(0, Ordering::Relaxed);
 }
 
-/// The display shown last, for the log lines of a window that runs its own server; 0 is none.
 static LAST_SHOWN: AtomicU32 = AtomicU32::new(0);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static MAY_STAY: AtomicBool = AtomicBool::new(false);
@@ -205,12 +184,10 @@ static NOT_SHOWN: AtomicBool = AtomicBool::new(false);
 static ARRIVED: AtomicBool = AtomicBool::new(false);
 static DRAWN: AtomicBool = AtomicBool::new(false);
 
-/// Whether `said` was not said before in this game.
 fn first(said: &AtomicBool) -> bool {
     !said.swap(true, Ordering::Relaxed)
 }
 
-/// Says once that a display reached the client.
 pub fn client_tick(host: &dyn ClientHost) {
     if ARRIVED.load(Ordering::Relaxed) {
         return;
@@ -221,7 +198,6 @@ pub fn client_tick(host: &dyn ClientHost) {
     }
 }
 
-/// Says once that the client draws a display.
 pub fn render_non_living_pre(event: &RenderNonLivingPreEvent<'_>) {
     if DRAWN.load(Ordering::Relaxed) || event.kind != DISPLAY {
         return;
@@ -254,7 +230,7 @@ mod tests {
             place.get(&"translation".into()),
             Some(&Tag::List(vec![half.clone(), half.clone(), half]))
         );
-        // The game takes a transformation only whole.
+
         for part in ["scale", "left_rotation", "right_rotation"] {
             assert!(place.get(&part.into()).is_some(), "{part}");
         }

@@ -1,7 +1,3 @@
-//! The two settings files, read when the game starts and again when one is saved.
-//!
-//! What they hold and how a text is read is `gravity::settings`.
-
 use gravity::MOD_ID;
 pub use gravity::settings::{BlockMode, EntityMode, Settings};
 use gravity::settings::{CLIENT_TEXT, COMMON_TEXT, Named};
@@ -12,7 +8,6 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> = LazyLock::new(RwLock::default);
 
-/// The settings in force; every module reads them here, each time it needs one.
 pub fn settings() -> Arc<Settings> {
     SETTINGS
         .read()
@@ -20,7 +15,6 @@ pub fn settings() -> Arc<Settings> {
         .clone()
 }
 
-/// The files are `config/gravrust_gun-common.toml` and `config/gravrust_gun-client.toml`.
 pub fn register_configs(event: &mut RegisterConfigsEvent<'_>) {
     event.configs.extend([
         Config::new(MOD_ID, ConfigKind::Common, COMMON_TEXT),
@@ -28,7 +22,6 @@ pub fn register_configs(event: &mut RegisterConfigsEvent<'_>) {
     ]);
 }
 
-/// A file was read, for the first time or because it was saved.
 pub fn read(config: &ConfigFile) {
     if config.mod_id != MOD_ID {
         return;
@@ -50,13 +43,10 @@ pub fn read(config: &ConfigFile) {
     }
 }
 
-/// Whether the names in the settings were not looked up yet: what they name is known only once a
-/// world runs.
 static UNCHECKED: AtomicBool = AtomicBool::new(false);
-/// The warnings given, so that saving the file again does not repeat them.
+
 static WARNED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
-/// Warns, once each, of the names in the settings that name nothing.
 pub fn check_names(host: &dyn ServerHost) {
     if !UNCHECKED.swap(false, Ordering::AcqRel) {
         return;
@@ -66,7 +56,7 @@ pub fn check_names(host: &dyn ServerHost) {
         Named::Item(name) => Identifier::parse(name).is_ok_and(|id| host.item_key(&id).is_some()),
         Named::Block(name) => host.block_key(name).is_some(),
         Named::State(state) => host.block_state_id(state).is_some(),
-        // Not known without the tags: then nothing is said.
+
         Named::Tag(name) => {
             let id = Identifier::parse(name).ok();
             tags.as_ref()
@@ -84,7 +74,6 @@ pub fn check_names(host: &dyn ServerHost) {
     }
 }
 
-/// `enableSounds` 0: this player hears none of the mod's sounds.
 pub fn play_sound(event: &mut PlaySoundEvent<'_>) {
     let ours = event
         .sound

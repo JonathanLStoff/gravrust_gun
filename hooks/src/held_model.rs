@@ -1,23 +1,17 @@
-//! Which model a gun has in the hand: the settings' answers to the two properties that
-//! `items/<gun>.json` asks about.
-
 use crate::settings::settings;
 use gravity::settings::{ClientSettings, ForcedModel};
 use mod_api::*;
 
-/// Asked each time a model is picked, so a saved setting shows at once.
 pub fn item_model_property(event: &mut ItemModelPropertyEvent<'_>) {
     if let Some(value) = answer(event.property, || settings().client.clone()) {
         event.value = value;
     }
 }
 
-/// `None` for a property that is not the mod's.
 fn answer(property: &str, client: impl FnOnce() -> ClientSettings) -> Option<bool> {
     match property {
         "gravrust_gun:custom_model" => Some(client().custom_model),
-        // The original asks for Fancy graphics at 0; mods cannot read that preset, and Fancy
-        // was its default.
+
         "gravrust_gun:fancy_model" => Some(client().forced_model != ForcedModel::Simple),
         _ => None,
     }

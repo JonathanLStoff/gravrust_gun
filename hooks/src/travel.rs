@@ -1,10 +1,3 @@
-//! What is held when its holder changes level or leaves, and when the server stops.
-//!
-//! The holder goes first. The thing is sent after them from the tick of the level it is still
-//! in, for the engine moves an entity only while its level is the one in place: when it tells
-//! that the holder has arrived, the old level no longer is. A block in flight goes as a copy:
-//! `crossing` does that.
-
 use crate::crossing::{self, Outcome};
 use crate::flying_block::is_flying_block;
 use crate::gun::is_player;
@@ -15,19 +8,17 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-/// How long each part of a trip may take, in ticks.
 const PATIENCE: u32 = 100;
 
-/// Keeps the level that is left ticking, and the thing's chunk loaded, until the thing is out.
 static TICKETS: OnceLock<TicketController> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
-    /// The holder is about to leave, or not there yet.
+
     Leaving,
-    /// The holder is there: the thing is to be sent.
+
     Arrived,
-    /// It is on its way: a held player gets there after the tick, a block's copy takes a few.
+
     Sent,
 }
 
@@ -35,16 +26,15 @@ enum Stage {
 struct Trip {
     stage: Stage,
     ticks_left: u32,
-    /// The chunk held loaded.
+
     chunk: Option<ChunkRef>,
 }
 
-/// The holders on the way to another level, by UUID.
 #[derive(Default)]
 struct Trips(HashMap<u128, Trip>);
 
 impl Trips {
-    /// Puts `holder`'s trip at `stage`, a new one if there is none. A chunk held stays held.
+
     fn reach(&mut self, holder: u128, stage: Stage) -> &mut Trip {
         let chunk = self.0.get(&holder).and_then(|trip| trip.chunk);
         let trip = Trip {
@@ -61,7 +51,6 @@ impl Trips {
         self.0.get(&holder).map(|trip| trip.stage)
     }
 
-    /// One tick: whose trip has taken too long. An arrival that is not told counts as one.
     fn tick(&mut self) -> Vec<u128> {
         let mut late = Vec::new();
         for (&holder, trip) in &mut self.0 {
@@ -80,7 +69,6 @@ impl Trips {
     }
 }
 
-/// As for `holding`: not to be kept locked across a call into the game.
 fn trips() -> MutexGuard<'static, Trips> {
     static TRIPS: OnceLock<Mutex<Trips>> = OnceLock::new();
     TRIPS
@@ -97,7 +85,6 @@ pub fn on_the_way(holder: u128) -> bool {
     trips().stage(holder).is_some()
 }
 
-/// Ends `holder`'s trip, if they are on one, and lets the chunk go.
 fn end(host: &mut dyn ServerHost, holder: u128) {
     let trip = trips().0.remove(&holder);
     if let Some(chunk) = trip.and_then(|trip| trip.chunk) {
@@ -116,7 +103,7 @@ pub fn entity_travel_to_dimension(
     event: &mut EntityTravelToDimensionEvent<'_>,
 ) -> Flow {
     let traveller = event.entity;
-    // Only players take something along.
+
     let is_player = host
         .living(traveller)
         .and_then(|living| living.player(&*host))
@@ -136,7 +123,6 @@ pub fn entity_travel_to_dimension(
     Flow::Continue
 }
 
-/// Holds the chunk `player` is in; what they hold is in it or next to it, so loaded too.
 fn stay_behind(host: &mut dyn ServerHost, holder: u128, player: EntityRef) -> Option<()> {
     let level = player.level(&*host)?;
     let chunk = host.chunk(level, chunk_of(player.position(&*host)?))?;
@@ -152,7 +138,6 @@ fn chunk_of([x, _, z]: [f64; 3]) -> [i32; 2] {
     [x, z].map(|c| (c.floor() as i32).div_euclid(16))
 }
 
-/// An End gateway leads to the level it is in.
 fn stays_in_level(host: &dyn ServerHost, entity: EntityRef, dimension: &str) -> bool {
     entity
         .level(host)
@@ -160,7 +145,6 @@ fn stays_in_level(host: &dyn ServerHost, entity: EntityRef, dimension: &str) -> 
         .is_some_and(|id| *id == *dimension)
 }
 
-/// Only takes note: the level left is not in place now, and what is in it out of reach.
 pub fn player_changed_dimension(event: &PlayerChangedDimensionEvent<'_>) {
     let holder = event.player;
     let holds = holding().held_by(holder).is_some();
@@ -170,10 +154,9 @@ pub fn player_changed_dimension(event: &PlayerChangedDimensionEvent<'_>) {
     }
 }
 
-/// The holder and what they hold are in the same level.
 pub fn together(host: &mut dyn ServerHost, holder: u128) {
     let stage = trips().stage(holder);
-    // Before the arrival, the holder has only not left yet.
+
     if matches!(stage, Some(Stage::Arrived | Stage::Sent)) {
         crossing::cancel_waiting(holder, None);
     }
@@ -183,9 +166,6 @@ pub fn together(host: &mut dyn ServerHost, holder: u128) {
     }
 }
 
-/// `entity`, in the level in place, is held by a player who is in another one. If they left it, it
-/// is sent after them once they have arrived, or let go here when it cannot follow. If it was taken
-/// from them, it is let go here, and nothing is heard.
 pub fn follow(
     host: &mut dyn ServerHost,
     (holder, player, there): (u128, EntityRef, LevelRef),
@@ -196,7 +176,7 @@ pub fn follow(
         let_go(host, holder);
         return;
     }
-    // Not by the hooks alone: they need not tell of every way a holder can go.
+
     let left = on_the_way(holder)
         || crossing::of_holder(holder)
         || holding().stayed_in(holder, here.dimension());
@@ -205,16 +185,16 @@ pub fn follow(
         let_go(host, holder);
         return;
     }
-    // They may have moved on since the crossing was asked for.
+
     crossing::cancel_waiting(holder, Some(there.dimension()));
     let stage = trips().stage(holder);
     let sent =
         crossing::of_holder(holder) || (stage == Some(Stage::Sent) && is_player(&*host, entity));
-    // Without a trip nothing told of one, and nothing will.
+
     if sent || stage == Some(Stage::Leaving) {
         return;
     }
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let thing = holding().held_by(holder);
     if let Some(thing) = thing
         && is_flying_block(&*host, entity)
@@ -240,7 +220,7 @@ pub fn follow(
         thing.is_some_and(|thing| here.entity_by_uuid(&*host, EntityUuid(thing)).is_some());
     if !still_here {
         log::info!("what {holder:x} holds was sent after them");
-        // The next level tick that finds it with its holder ends the trip.
+
         trips().reach(holder, Stage::Arrived);
     } else if is_player(&*host, entity) {
         log::info!("the player held by {holder:x} leaves after this tick");
@@ -251,7 +231,6 @@ pub fn follow(
     }
 }
 
-/// The crossings' next steps in `level`, which is in place.
 pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     let ended = crossing::level_tick(host, level, |host, level, holder| {
         let player = host.player(holder)?.entity();
@@ -262,7 +241,7 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     for (holder, outcome) in ended {
         match outcome {
             Outcome::Done => {
-                // Not one that has begun since.
+
                 let stage = trips().stage(holder);
                 if stage == Some(Stage::Sent) {
                     end(host, holder);
@@ -280,7 +259,6 @@ pub fn level_tick(host: &mut dyn ServerHost, level: LevelRef) {
     }
 }
 
-/// The hold point of `player` in `there`, its chunk loaded.
 fn arrival(
     host: &mut dyn ServerHost,
     player: EntityRef,
@@ -291,7 +269,7 @@ fn arrival(
         return Err("its holder has no place");
     };
     let point = hold_point(eyes, yaw.into(), pitch.into());
-    // The holder's surroundings may still be loading, and nothing can be put there till then.
+
     if there.load_chunk(host, chunk_of(point)) {
         Ok(point)
     } else {
@@ -299,8 +277,6 @@ fn arrival(
     }
 }
 
-/// Sends `entity` to the hold point of `player` in the level `there`. On an error it is where it
-/// was, as it was.
 fn send(
     host: &mut dyn ServerHost,
     player: EntityRef,
@@ -319,7 +295,6 @@ fn send(
     }
 }
 
-/// Lets go of what `holder` holds, with the sound if they are a player who is still here.
 fn lose_by(host: &mut dyn ServerHost, holder: u128) {
     let player = host.player(holder);
     match player {
@@ -330,7 +305,6 @@ fn lose_by(host: &mut dyn ServerHost, holder: u128) {
     }
 }
 
-/// Once a server tick: ends the trips that lead nowhere.
 pub fn tick(host: &mut dyn ServerHost) {
     let late = trips().tick();
     for holder in late {
@@ -342,7 +316,7 @@ pub fn tick(host: &mut dyn ServerHost) {
     let on_the_way: Vec<u128> = trips().0.keys().copied().collect();
     for holder in on_the_way {
         let holds = holding().held_by(holder).is_some();
-        // The one left behind has to go first.
+
         if !holds && !crossing::of_holder(holder) {
             end(host, holder);
         }
@@ -352,7 +326,7 @@ pub fn tick(host: &mut dyn ServerHost) {
 pub fn player_logged_out(host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
     let player = event.player;
     crossing::cancel_waiting(player, None);
-    // The one left behind still has to go.
+
     if !crossing::of_holder(player) {
         end(host, player);
     }
@@ -360,7 +334,6 @@ pub fn player_logged_out(host: &mut dyn ServerHost, event: &mut PlayerLoggedOutE
     let_go(host, player);
 }
 
-/// Nothing is held after a restart. A block saved in flight comes down by itself.
 pub fn server_stopping(host: &mut dyn ServerHost) {
     crossing::server_stopping(host);
     *trips() = Trips::default();

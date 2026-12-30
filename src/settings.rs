@@ -1,12 +1,6 @@
-//! The two settings files: their default texts, and reading a text into values.
-//!
-//! A value that cannot be is its default; what was wrong comes back as a list
-//! of messages for the log.
-
 use crate::rules::FuelSettings;
 use toml::{Table, Value};
 
-/// The `Common` file as written when it is missing.
 pub const COMMON_TEXT: &str = r##"# GravRust Gun: what the guns may do. A saved change counts within a second or two.
 # "Boolean" is 0 (no) or 1 (yes). A value that cannot be is read as its default.
 
@@ -73,7 +67,6 @@ customFuelAmount = 1
 graviGunFuel = 0
 "##;
 
-/// The `Client` file as written when it is missing.
 pub const CLIENT_TEXT: &str = r##"# GravRust Gun: what this player sees and hears. A saved change counts within a second or two.
 # "Boolean" is 0 (no) or 1 (yes). A value that cannot be is read as its default.
 
@@ -97,62 +90,55 @@ customModel = 1
 forceCustomModel = 0
 "##;
 
-/// The item a gun burns without `customFuel`.
 pub const DEFAULT_FUEL_ITEM: &str = "minecraft:glowstone_dust";
 
-/// The default of `customFuelId`.
 const DEFAULT_CUSTOM_FUEL: &str = "minecraft:redstone";
 
-/// `grabBlockMode`: when a block that was let go becomes a block again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockMode {
-    /// 1: on the ground.
+
     Falls,
-    /// 2: as soon as it touches anything.
+
     Snaps,
-    /// 3: at once, in the air too.
+
     Floats,
 }
 
-/// `grabEntityMode`: which entities the guns take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityMode {
-    /// 1: most of them.
+
     Most,
-    /// 2: living ones only.
+
     Living,
 }
 
-/// `creeperExplosion`: whose thrown creepers explode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreeperExplosion {
-    /// 0
+
     Never,
-    /// 1
+
     BothGuns,
-    /// 2
+
     SuperchargedOnly,
 }
 
-/// `forceCustomModel`: which model the held gun has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForcedModel {
-    /// 0: by the graphics setting.
+
     ByGraphics,
-    /// 1
+
     Simple,
-    /// 2
+
     Fancy,
 }
 
-/// One entry of `grabBlockListIDs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListEntry {
-    /// Every state of the block with this name.
+
     Name(String),
-    /// Every block in this tag; the name is without its `#`.
+
     Tag(String),
-    /// The block's states that have all these properties.
+
     State {
         name: String,
         properties: Vec<(String, String)>,
@@ -160,7 +146,7 @@ pub enum ListEntry {
 }
 
 impl ListEntry {
-    /// Reads `name`, `#tag` or `name[property=value,...]`.
+
     fn read(text: &str) -> Option<Self> {
         if let Some(tag) = text.strip_prefix('#') {
             return Some(Self::Tag(resource_name(tag)?));
@@ -180,7 +166,6 @@ impl ListEntry {
         Some(Self::State { name, properties })
     }
 
-    /// Whether this entry names the block `name` in the state `properties`.
     pub fn matches(
         &self,
         name: &str,
@@ -198,14 +183,13 @@ impl ListEntry {
     }
 }
 
-/// What one player sees and hears: the `Client` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClientSettings {
-    /// `enableSounds`
+
     pub sounds: bool,
-    /// `equipGraviGunSound`
+
     pub equip_sound: bool,
-    /// `customModel`: false for the flat sprite in the hand.
+
     pub custom_model: bool,
     pub forced_model: ForcedModel,
 }
@@ -221,35 +205,33 @@ impl Default for ClientSettings {
     }
 }
 
-/// A name in the settings, and what it should name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Named<'a> {
     Item(&'a str),
     Block(&'a str),
-    /// Without its `#`.
+
     Tag(&'a str),
-    /// `name[property=value,...]`.
+
     State(&'a str),
 }
 
-/// All settings: the `Common` file's, and the `Client` file's in `client`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
-    /// `grabablePlayers`
+
     pub grab_players: bool,
     pub block_mode: BlockMode,
     pub entity_mode: EntityMode,
-    /// `grabBlockWhitelist`: `block_list` names the blocks allowed, not those refused.
+
     pub block_whitelist: bool,
-    /// `grabBlockListIDs`
+
     pub block_list: Vec<ListEntry>,
-    /// `grabChestTypeAllowed`
+
     pub grab_chests: bool,
-    /// `enableChargedGrabbing`: the supercharged gun pulls blocks from a distance.
+
     pub charged_grabbing: bool,
     pub creeper_explosion: CreeperExplosion,
     pub fuel: FuelSettings,
-    /// `customFuelId`: the item used when `fuel.custom` is set.
+
     pub custom_fuel_item: String,
     pub client: ClientSettings,
 }
@@ -273,7 +255,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The item that pays for a shot.
+
     pub fn fuel_item(&self) -> &str {
         if self.fuel.custom {
             &self.custom_fuel_item
@@ -282,8 +264,6 @@ impl Settings {
         }
     }
 
-    /// A problem for each name in `customFuelId` and `grabBlockListIDs` that names nothing, by
-    /// `exists`. Such a name is kept: it just never matches.
     pub fn names_of_nothing(&self, exists: impl Fn(Named<'_>) -> bool) -> Vec<String> {
         let mut problems = Vec::new();
         let fuel = &self.custom_fuel_item;
@@ -314,8 +294,6 @@ impl Settings {
         problems
     }
 
-    /// Whether `grabBlockListIDs` names this block; `in_tag` answers for a tag
-    /// without its `#`. `rules::block_allowed` says what that means.
     pub fn lists_block(
         &self,
         name: &str,
@@ -327,7 +305,6 @@ impl Settings {
             .any(|entry| entry.matches(name, properties, &in_tag))
     }
 
-    /// Takes every `Common` setting from `text` and returns what was wrong with it.
     pub fn read_common(&mut self, text: &str) -> Vec<String> {
         let mut file = Reader::new(text);
         let defaults = Self::default();
@@ -382,7 +359,6 @@ impl Settings {
         file.problems
     }
 
-    /// Takes every `Client` setting from `text` and returns what was wrong with it.
     pub fn read_client(&mut self, text: &str) -> Vec<String> {
         let mut file = Reader::new(text);
         let defaults = ClientSettings::default();
@@ -405,7 +381,6 @@ impl Settings {
     }
 }
 
-/// A parsed file and what was wrong in it so far.
 struct Reader {
     file: Table,
     problems: Vec<String>,
@@ -413,7 +388,7 @@ struct Reader {
 
 impl Reader {
     fn new(text: &str) -> Self {
-        // Some editors start a file with a byte order mark.
+
         match text.trim_start_matches('\u{feff}').parse::<Table>() {
             Ok(file) => Self {
                 file,
@@ -426,8 +401,6 @@ impl Reader {
         }
     }
 
-    /// The key's value through `read`; the default when it is missing, or when
-    /// `read` refuses it, which is a problem.
     fn value<T>(
         &mut self,
         group: &str,
@@ -491,7 +464,6 @@ impl Reader {
     }
 }
 
-/// The list's entries: split at the commas outside a state's brackets.
 fn split_entries(text: &str) -> impl Iterator<Item = &str> {
     let mut in_state = false;
     text.split(move |c| {
@@ -506,7 +478,6 @@ fn split_entries(text: &str) -> impl Iterator<Item = &str> {
     .filter(|entry| !entry.is_empty())
 }
 
-/// `text` as a full resource name, `minecraft:` when it has no namespace.
 fn resource_name(text: &str) -> Option<String> {
     let text = text.trim();
     let (namespace, path) = text.split_once(':').unwrap_or(("minecraft", text));
@@ -518,7 +489,6 @@ fn resource_name(text: &str) -> Option<String> {
     good.then(|| format!("{namespace}:{path}"))
 }
 
-/// A property's name or value.
 fn property_word(text: &str) -> Option<String> {
     let text = text.trim();
     let good = !text.is_empty()
@@ -764,7 +734,7 @@ mod tests {
             );
             assert_eq!(problems.len(), 1, "{bad}: {problems:?}");
         }
-        // Nothing closes the bracket, so the rest belongs to the bad entry.
+
         let (settings, problems) = list("oak_log[axis=x, minecraft:dirt");
         assert_eq!(settings.block_list, []);
         assert_eq!(problems.len(), 1);

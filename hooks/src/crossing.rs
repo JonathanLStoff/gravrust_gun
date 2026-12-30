@@ -1,10 +1,3 @@
-//! A held block in flight on its way to another level.
-//!
-//! It goes there as a copy, as in the original. The engine makes and removes an entity only while
-//! its level is the one in place, so this takes a few ticks of both levels: the copy is made in
-//! the level its holder is in, found there again a tick later, and only then is the one left
-//! behind removed. Till then neither of the two moves or lands.
-
 use crate::flying_block::{self, Cargo};
 use crate::held::holding;
 use crate::logging::first_time;
@@ -14,11 +7,11 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Phase {
-    /// There is no copy yet: the old one is held as ever.
+
     Waiting,
-    /// The copy, by UUID, was made and is held, but was not found again yet.
+
     Copied(u128),
-    /// The copy is there: the old one is to be removed.
+
     Confirmed(u128),
 }
 
@@ -39,7 +32,6 @@ impl Crossings {
         self.0.iter().any(|crossing| crossing.holder == holder)
     }
 
-    /// Whether `uuid` is the old one or the copy of a crossing.
     fn involves(&self, uuid: u128) -> bool {
         self.0.iter().any(|crossing| {
             crossing.old == uuid
@@ -47,7 +39,6 @@ impl Crossings {
         })
     }
 
-    /// Whether `uuid` may neither move nor land: only one of the two may ever do so.
     fn frozen(&self, uuid: u128) -> bool {
         self.0.iter().any(|crossing| match crossing.phase {
             Phase::Waiting => false,
@@ -56,8 +47,6 @@ impl Crossings {
         })
     }
 
-    /// Adds `new`, unless one of the same block is under way: with two, each would leave a copy. One
-    /// that has not begun only gives way, for its holder lost the block to the new one's.
     fn add(&mut self, new: Crossing) -> bool {
         if self.frozen(new.old) {
             return false;
@@ -84,14 +73,12 @@ impl Crossings {
         self.0.retain(|crossing| crossing.old != old);
     }
 
-    /// Forgets `holder`'s crossings of which no copy was made, except to the level `to`.
     fn cancel_waiting(&mut self, holder: u128, to: Option<DimensionKey>) {
         self.0.retain(|crossing| {
             crossing.holder != holder || crossing.phase != Phase::Waiting || Some(crossing.to) == to
         });
     }
 
-    /// Gives up `holder`'s crossings, unless the copy is known to be there.
     fn abort(&mut self, holder: u128) {
         self.0.retain(|crossing| {
             crossing.holder != holder || matches!(crossing.phase, Phase::Confirmed(_))
@@ -99,7 +86,6 @@ impl Crossings {
     }
 }
 
-/// As for `holding`: not to be kept locked across a call into the game.
 fn crossings() -> MutexGuard<'static, Crossings> {
     static CROSSINGS: OnceLock<Mutex<Crossings>> = OnceLock::new();
     CROSSINGS
@@ -120,18 +106,14 @@ pub fn frozen(uuid: u128) -> bool {
     crossings().frozen(uuid)
 }
 
-/// `holder` is in the level `to`, or with None back where the old one is: a crossing to elsewhere
-/// that has not begun does not take place.
 pub fn cancel_waiting(holder: u128, to: Option<DimensionKey>) {
     crossings().cancel_waiting(holder, to);
 }
 
-/// The old one is free again. A copy not found yet removes itself.
 pub fn abort(holder: u128) {
     crossings().abort(holder);
 }
 
-/// Sends the block in flight `old`, held by `holder`, to the level `to`, or says why not.
 pub fn start(
     host: &mut dyn ServerHost,
     holder: u128,
@@ -149,24 +131,21 @@ pub fn start(
     added.then_some(()).ok_or("it is on its way already")
 }
 
-/// What became of a crossing in a level's tick.
 pub enum Outcome {
-    /// The old one is gone and the copy is held.
+
     Done,
-    /// The holder has moved on: it has to start again.
+
     Again,
-    /// The old one stays in its level.
+
     Failed(&'static str),
 }
 
-/// The next step of every crossing that has one in `level`, which is in place. `point` finds
-/// where a holder in `level` holds things, None for one who is not there. Returns the holders whose crossing ended.
 pub fn level_tick(
     host: &mut dyn ServerHost,
     level: LevelRef,
     point: impl Fn(&mut dyn ServerHost, LevelRef, u128) -> Option<Result<[f64; 3], &'static str>>,
 ) -> Vec<(u128, Outcome)> {
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let list = crossings().0.clone();
     let mut ended = Vec::new();
     for crossing in list {
@@ -178,7 +157,7 @@ pub fn level_tick(
             Phase::Waiting if here => {
                 let still = holding().held_by(holder) == Some(old);
                 if !still {
-                    // Let go in the meantime, and free where it is.
+
                     crossings().end(old);
                     continue;
                 }
@@ -226,7 +205,6 @@ pub fn level_tick(
     ended
 }
 
-/// The old ones whose copy counts.
 fn superseded(list: &[Crossing]) -> impl Iterator<Item = u128> {
     list.iter()
         .filter(|crossing| matches!(crossing.phase, Phase::Confirmed(_)))
@@ -238,9 +216,6 @@ fn copy(host: &mut dyn ServerHost, level: LevelRef, point: [f64; 3], cargo: Carg
     copy.uuid(host)
 }
 
-/// Forgets every crossing, so that of each pair one comes back. A copy saved before it was found
-/// again removes itself once it is loaded; after that, the old one goes now if it can be reached,
-/// else as soon as it is loaded.
 pub fn server_stopping(host: &mut dyn ServerHost) {
     let list = std::mem::take(&mut *crossings()).0;
     let mut left = Vec::new();
@@ -293,12 +268,12 @@ mod tests {
             assert_eq!(crossings.0.len(), 1);
             assert_eq!(crossings.0[0].phase, phase);
         }
-        // Bob took the block before Ann's crossing began: only his takes place.
+
         let mut crossings = at(Phase::Waiting);
         assert!(crossings.add(Crossing { holder: 2, ..bob() }));
         assert_eq!(crossings.0.len(), 1);
         assert!(crossings.of_holder(2));
-        // The copy goes on once it counts.
+
         let mut crossings = at(Phase::Confirmed(COPY));
         assert!(crossings.add(Crossing { old: COPY, ..bob() }));
     }

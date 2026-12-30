@@ -1,5 +1,3 @@
-//! The two guns: which blocks they take, picking up and launching.
-
 use crate::crossing;
 use crate::flying_block::{ran_into_something, take_block};
 use crate::held::{Thrown, holding, measured_position};
@@ -8,12 +6,10 @@ use crate::targeting::{Target, can_grab, is_crossing, is_display, look_target};
 use gravity::rules::{block_allowed, fuel_cost, fuel_plan, launch_velocity};
 use mod_api::*;
 
-/// How far both guns pick up, in blocks.
 const PICK_UP_RANGE: f64 = 4.0;
-/// The main inventory with the hotbar: fuel anywhere else does not count.
+
 const MAIN_SLOTS: u32 = 36;
 
-/// How far an entity that is not held is launched from, in blocks.
 const LAUNCH_RANGE: f64 = 10.0;
 const SUPERCHARGED_LAUNCH_RANGE: f64 = 15.0;
 
@@ -27,7 +23,6 @@ const GRABABLE_SHAPES: &str = "gravrust_gun:grabable_shapes";
 
 pub fn register(_r: &mut dyn Registrar, _ctx: &RegistrationContext) {}
 
-/// What a payment leaves in the slots it takes from.
 type Bill = Vec<(u32, Option<ItemStack>)>;
 
 pub fn is_player(host: &dyn ServerHost, holder: EntityRef) -> bool {
@@ -40,7 +35,6 @@ fn rule_is_on(host: &dyn ServerHost, rule: &str) -> bool {
     matches!(host.game_rule(rule), Ok(GameRuleValue::Bool(true)))
 }
 
-/// The properties in a block state's text: `name[key=value,...]`.
 fn properties(state: &str) -> Vec<(String, String)> {
     state
         .split_once('[')
@@ -52,8 +46,6 @@ fn properties(state: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether the block's hardness and the lists let a gun take it, from near or from a
-/// distance. Its shape is not asked.
 pub fn block_passes(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
     passes(host, level, pos).unwrap_or(false)
 }
@@ -75,7 +67,6 @@ fn passes(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<bool>
     ))
 }
 
-/// Whether `holder` may pick up the block at `pos` from near.
 fn can_take_block(
     host: &dyn ServerHost,
     holder: EntityRef,
@@ -87,15 +78,12 @@ fn can_take_block(
         && has_shape(host, level, pos).unwrap_or(false)
 }
 
-/// Whether the block at `pos` is a full cube to the guns. A piston never is, not even a
-/// retracted one, which the engine calls solid.
 pub fn is_full_cube(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
     let state = level.block_state(host, pos)?;
     let text = host.block_state_string(state)?;
     Some(!is_piston(&text) && host.block_states().is_solid_render(state) == Some(true))
 }
 
-/// Whether a block state's text is that of a piston's base.
 fn is_piston(state: &str) -> bool {
     matches!(
         state.split('[').next(),
@@ -113,8 +101,6 @@ fn has_shape(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Option<bo
     )
 }
 
-/// What a pick up or a launch would take from `holder`: nothing when it is free, None when
-/// they cannot pay. Only players pay.
 fn bill(host: &dyn ServerHost, holder: EntityRef, launch: bool) -> Option<Bill> {
     let settings = settings();
     if !settings.fuel.enabled || !is_player(host, holder) {
@@ -151,7 +137,6 @@ fn bill(host: &dyn ServerHost, holder: EntityRef, launch: bool) -> Option<Bill> 
     Some(bill)
 }
 
-/// Takes what `bill` says, all of it or nothing.
 fn settle(host: &mut dyn ServerHost, holder: EntityRef, bill: Bill) -> bool {
     if bill.is_empty() {
         return true;
@@ -169,21 +154,14 @@ fn settle(host: &mut dyn ServerHost, holder: EntityRef, bill: Bill) -> bool {
     paid.is_ok()
 }
 
-/// Takes the fuel for a pick up, or for a launch, from `holder`. False, with nothing taken,
-/// when there is not enough; always true when it is free.
 pub fn pay(host: &mut dyn ServerHost, holder: EntityRef, launch: bool) -> bool {
     bill(&*host, holder, launch).is_some_and(|bill| settle(host, holder, bill))
 }
 
-/// Whether `holder` has the fuel for a pick up, or needs none. Takes nothing.
 pub fn can_pay(host: &dyn ServerHost, holder: EntityRef) -> bool {
     bill(host, holder, false).is_some()
 }
 
-/// Picks up what `living`, a player or a mob with a gun, looks at. A player who looks at
-/// nothing starts to pull instead. True when something is now held; a failure is silent.
-///
-/// Call it only while they hold nothing.
 pub fn try_grab(host: &mut dyn ServerHost, living: EntityRef) -> bool {
     grab(host, living).is_some()
 }
@@ -202,7 +180,7 @@ fn grab(host: &mut dyn ServerHost, living: EntityRef) -> Option<()> {
             if !can_take_block(&*host, living, level, pos) {
                 return None;
             }
-            // Known to be there before the block goes, taken only once it did.
+
             let bill = bill(&*host, living, false)?;
             let block = take_block(host, level, pos)?;
             settle(host, living, bill);
@@ -222,7 +200,6 @@ fn grab(host: &mut dyn ServerHost, living: EntityRef) -> Option<()> {
     Some(())
 }
 
-/// Plays one of the gun's sounds where `living` stands.
 pub fn play_at(host: &mut dyn ServerHost, living: EntityRef, level: LevelRef, sound: &str) {
     if let Some(at) = living.position(&*host) {
         let source = living.sound_source(&*host).unwrap_or(SoundSource::Players);
@@ -230,20 +207,17 @@ pub fn play_at(host: &mut dyn ServerHost, living: EntityRef, level: LevelRef, so
     }
 }
 
-/// Launches what `living`, a player or a mob with a gun, holds, else the entity they look
-/// at. The fuel and the sound go also when there is nothing to launch; without the fuel
-/// nothing happens, and what is held stays held.
 pub fn try_launch(host: &mut dyn ServerHost, living: EntityRef, supercharged: bool) {
     let (Some(holder), Some(level)) = (living.uuid(host), living.level(&*host)) else {
         return;
     };
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let held = holding().held_by(holder);
-    // On its way to another level it stays held: that takes a tick or two.
+
     if held.is_some_and(crossing::frozen) || !pay(host, living, true) {
         return;
     }
-    // Its own statement: the lock must be free again before the game is asked anything.
+
     let held = holding().set_held(holder, None);
     let target = match held {
         Some(held) => {
@@ -261,7 +235,6 @@ pub fn try_launch(host: &mut dyn ServerHost, living: EntityRef, supercharged: bo
     }
 }
 
-/// The entity a launch takes when nothing is held. A block that is not held stays.
 fn launch_target(
     host: &dyn ServerHost,
     living: EntityRef,
@@ -278,7 +251,6 @@ fn launch_target(
     }
 }
 
-/// Sends `target` away from `living`, whose UUID is `holder`.
 fn launch(
     host: &mut dyn ServerHost,
     living: EntityRef,
@@ -299,8 +271,6 @@ fn launch(
     let thing = target.uuid(host)?;
     let touching = touches(host, target);
 
-    // A player's own client moves them, so it has to be told. A fireball only gets the
-    // velocity: the engine has no call for its acceleration.
     let player = host.living(target).and_then(|living| living.player(&*host));
     let sent = match player {
         Some(player) => player.set_velocity(host, velocity),
@@ -331,8 +301,6 @@ fn launch(
     Some(())
 }
 
-/// Whether `entity` stands on something or ran into something on its last move. Only living
-/// things and blocks in flight tell the latter.
 pub fn touches(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
     [
         entity.on_ground(&*host),
@@ -343,23 +311,19 @@ pub fn touches(host: &mut dyn ServerHost, entity: EntityRef) -> bool {
         || ran_into_something(host, entity)
 }
 
-/// What is held when `living` aims at `entity`: what it rides, if anything. That one is not
-/// checked by the settings.
 fn entity_to_hold(
     host: &dyn ServerHost,
     living: EntityRef,
     entity: EntityRef,
 ) -> Option<EntityRef> {
     let held = entity_or_mount(living, living.vehicle(host), entity, entity.vehicle(host))?;
-    // Something may ride a display, which is not to be held.
+
     let on_display = held
         .kind(host)
         .is_some_and(|kind| is_display(&kind.id(host)));
     (can_grab(host, entity) && !on_display && !is_crossing(host, held)).then_some(held)
 }
 
-/// `entity`, or its `mount` when it has one. None when `living` and `entity` ride one
-/// another, or the same thing.
 fn entity_or_mount<E: PartialEq>(
     living: E,
     ridden: Option<E>,
@@ -408,7 +372,7 @@ mod tests {
 
     #[test]
     fn what_the_holder_rides_or_carries_is_not_held() {
-        // Also when the pig itself sits in something.
+
         for mount in [None, Some("cart")] {
             assert_eq!(entity_or_mount("ann", Some("pig"), "pig", mount), None);
         }

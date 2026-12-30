@@ -5,9 +5,7 @@ edition = "2021"
 authors = ["Taylor Gratzer (@Nickardson)", "Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
 description = "GravRust Gun: pick up, carry and launch blocks and entities, for Rekkit."
 license = "MIT"
-repository = "https://github.com/JonathanLStoff/gravrust_gun"
-
-[dependencies]
+repository = "https://github.com/JonathanLStoff/gravrust_gun"[dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "1"

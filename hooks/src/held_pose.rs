@@ -1,9 +1,3 @@
-//! How a held gun looks and sounds: arms aimed as with a drawn bow, a hand that rises once and
-//! then stays up, and the equip sound when it is up.
-//!
-//! The engine does not tell a tick how high the hand is, so `Raise` follows it by the engine's own
-//! steps: down while the re-equip question is answered yes, then up as far as the swap allows.
-
 use crate::held_gun::{is_gun, local_holds_gun};
 use crate::settings::settings;
 use mod_api::*;
@@ -12,9 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const EQUIP: &str = "gravrust_gun:equip";
 const EQUIP_VOLUME: f32 = 0.3;
 
-/// How far the hand moves in a tick, of its whole way.
 const STEP: f32 = 0.4;
-/// How far below its place, in blocks, a fully lowered hand is drawn.
+
 const LOWERED_BY: f32 = 0.6;
 
 static RAISE: Mutex<Raise> = Mutex::new(Raise::new());
@@ -23,18 +16,17 @@ fn raise() -> MutexGuard<'static, Raise> {
     RAISE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The main hand of this window's player.
 #[derive(Debug)]
 struct Raise {
-    /// 0 is fully lowered, 1 fully up.
+
     height: f32,
-    /// The hand was told to lower since the last tick.
+
     lowering: bool,
-    /// The slot selected at the last tick.
+
     seen: Option<u8>,
-    /// The slot whose stack has been fully up; the hand stays up while it is the selected one.
+
     raised: Option<u8>,
-    /// The raised slot held a gun at the last tick.
+
     had_gun: bool,
 }
 
@@ -49,7 +41,6 @@ impl Raise {
         }
     }
 
-    /// One client tick, `charge` being the swap's progress; true when the equip sound is due.
     fn tick(&mut self, slot: u8, gun: bool, charge: f32) -> bool {
         let target = if std::mem::take(&mut self.lowering) {
             0.0
@@ -57,7 +48,7 @@ impl Raise {
             charge.powi(3)
         };
         self.height += (target - self.height).clamp(-STEP, STEP);
-        // A slot chosen after the hand moved this tick has not lowered it yet.
+
         let settled = self.seen.replace(slot) == Some(slot);
         if self.raised != Some(slot) {
             self.had_gun = false;
@@ -75,7 +66,6 @@ impl Raise {
     }
 }
 
-/// Every player with a gun in the main hand aims it as a drawn bow; mobs keep their own arms.
 pub fn get_arm_pose(host: &dyn ClientHost, event: &GetArmPoseEvent<'_>) -> Option<ArmPose> {
     if event.hand != Hand::Main || !is_gun(host, event.stack) {
         return None;
@@ -90,7 +80,6 @@ fn is_player(host: &dyn ClientHost, entity: EntityRef) -> bool {
         .is_some_and(|kind| kind.id(host) == "minecraft:player")
 }
 
-/// A gun that changes in the selected slot is shown at once.
 pub fn reequip(host: &dyn ClientHost, event: &mut ShouldCauseReequipAnimationInSlotEvent<'_>) {
     if event.slot != "mainhand" || !is_gun(host, event.stack) {
         return;
@@ -101,8 +90,6 @@ pub fn reequip(host: &dyn ClientHost, event: &mut ShouldCauseReequipAnimationInS
     raise().lowering = event.reequip;
 }
 
-/// Swapping an item in place still sinks the hand while the attack recharges: a gun that has
-/// been up is drawn where it was.
 pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
     let render = &mut *event.render;
     if render.hand == Hand::Main
@@ -131,7 +118,6 @@ pub fn client_tick(host: &dyn ClientHost) {
     }
 }
 
-/// At the listener, wherever they go while it plays.
 fn equip_sound() -> SoundPlay {
     let mut play = SoundPlay::at(EQUIP, SoundSource::Players, [0.0; 3]);
     play.relative = true;
@@ -143,7 +129,6 @@ fn equip_sound() -> SoundPlay {
 mod tests {
     use super::*;
 
-    /// Ticks until the sound, the hand being told to lower for the first `lowered` of them.
     fn ticks_to_sound(raise: &mut Raise, slot: u8, lowered: u8) -> Option<u8> {
         (0..20).find(|&tick| {
             raise.lowering = tick < lowered;
@@ -181,7 +166,7 @@ mod tests {
         let mut raise = up_with(1, false);
         assert!(raise.tick(1, true, 0.0));
         assert!(raise.is_up(1));
-        // Supercharged in place: still the same selection.
+
         assert!(!raise.tick(1, true, 0.0));
     }
 
