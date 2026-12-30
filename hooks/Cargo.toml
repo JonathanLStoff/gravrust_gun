@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 authors = ["Taylor Gratzer (@Nickardson)", "Jonathan Stoff (@JonathanLStoff)", "Rekkit Contributors"]
-repository = "https://github.com/JonathanLStoff/gravrust_gun"[lib]
+repository = "https://github.com/JonathanLStoff/gravrust_gun"
+
+[lib]
 name = "gravrust_gun_hooks"
 path = "src/lib.rs"
 
